@@ -142,8 +142,17 @@ export default function Slate() {
           return (
             <div
               key={g.game_id}
+              role="link"
+              tabIndex={0}
+              aria-label={`${g.away.name} at ${g.home.name} matchup`}
               onClick={() => navigate(`/game/${g.game_id}`)}
-              className="block cursor-pointer"
+              onKeyDown={(e) => {
+                if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  navigate(`/game/${g.game_id}`);
+                }
+              }}
+              className="block cursor-pointer rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/60"
             >
               <Card className="h-full transition hover:border-slate-600">
                 <div className="mb-3 flex items-center justify-between text-xs text-slate-400">
