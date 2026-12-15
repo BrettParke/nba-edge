@@ -94,7 +94,7 @@ def compute_player_scores(conn: sqlite3.Connection, season: int, *, preserve_exi
         return 0
 
     n = len(rows)
-    # 12 profile categories (matching TikTok's Player Profile & Head-to-Head tab)
+    # 12 profile categories
     p_scoring = _pct_ranks([r["pts"] for r in rows], higher_is_better=True)
     p_eff = _pct_ranks([r["ts_pct"] for r in rows], higher_is_better=True)
     p_play = _pct_ranks(

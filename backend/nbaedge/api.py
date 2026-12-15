@@ -80,22 +80,6 @@ def api_players(
         conn.close()
 
 
-@app.get("/api/players/compare")
-def api_compare(
-    a: str = Query(...),
-    b: str = Query(...),
-    season: int | None = Query(default=None),
-) -> dict:
-    conn = db.connect()
-    try:
-        res = analytics.compare_players(conn, a, b, season=season)
-        if not res:
-            raise HTTPException(status_code=404, detail="Player not found")
-        return res
-    finally:
-        conn.close()
-
-
 @app.get("/api/players/worst")
 def api_worst_players(
     season: int | None = Query(default=None),

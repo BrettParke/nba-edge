@@ -355,22 +355,6 @@ def _team_upcoming_games(
     return out
 
 
-def compare_players(conn: sqlite3.Connection, player_a: str, player_b: str, season: int | None = None) -> dict | None:
-    s = _active_season(conn, season)
-    a, b = _load_player(conn, s, player_a), _load_player(conn, s, player_b)
-    if not a or not b:
-        return None
-    diff = round((a["best_player_score"] or 0) - (b["best_player_score"] or 0), 1)
-    winner = a["name"] if diff > 0 else (b["name"] if diff < 0 else "Tie")
-    return {
-        "season": s,
-        "player_a": a,
-        "player_b": b,
-        "winner": winner,
-        "score_diff": abs(diff),
-    }
-
-
 def get_player_profile(conn: sqlite3.Connection, player_id: str, season: int | None = None) -> dict | None:
     s = _active_season(conn, season)
     player = _load_player(conn, s, player_id)
