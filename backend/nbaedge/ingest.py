@@ -86,16 +86,17 @@ def sync_closing_odds(conn: sqlite3.Connection, season: int, limit: int = 400) -
 
 
 def sync_bref(conn: sqlite3.Connection, season: int) -> tuple[int, int]:
-    """Fetch Proof Sports (primary) + Basketball-Reference (Four Factors & fallback) stats."""
+    """Fetch Proof Sports (current season primary) + Basketball-Reference (Four Factors & historical/fallback)."""
     now = datetime.now(timezone.utc).isoformat()
     ps_teams: dict[str, dict] = {}
     ps_players: list[dict] = []
-    try:
-        for t in proofsports.fetch_teams(season):
-            ps_teams[t["team"]] = t
-        ps_players = proofsports.fetch_players(season)
-    except Exception:
-        pass
+    if season == current_nba_season():
+        try:
+            for t in proofsports.fetch_teams(season):
+                ps_teams[t["team"]] = t
+            ps_players = proofsports.fetch_players(season)
+        except Exception:
+            pass
 
     bref_teams: dict[str, dict] = {}
     try:
@@ -355,48 +356,52 @@ def log_and_grade_picks(conn: sqlite3.Connection, season: int) -> int:
 
 
 def refresh(season: int | None = None, *, fetch_closing: bool = True) -> dict:
-    s = season or current_nba_season()
+    cur_season = current_nba_season()
+    s = season or cur_season
+    is_current = s == cur_season
     conn = db.connect()
     db.init_db(conn)
     team_ids = sync_teams(conn)
     n_games = sync_schedule(conn, s, team_ids)
-    # Refresh yesterday..+3d scoreboards for freshest live/final status
-    today = datetime.now(timezone.utc).date()
-    for delta in (-1, 0, 1, 2):
-        dstr = (today + timedelta(days=delta)).strftime("%Y%m%d")
-        try:
-            for g in espn.fetch_scoreboard(dstr, s):
-                conn.execute(
-                    """INSERT INTO games(game_id, season, game_date, tipoff_utc, home_team, away_team,
-                                         home_score, away_score, neutral, status)
-                       VALUES (:game_id, :season, :game_date, :tipoff_utc, :home_team, :away_team,
-                               :home_score, :away_score, :neutral, :status)
-                       ON CONFLICT(game_id) DO UPDATE SET
-                           home_score=COALESCE(excluded.home_score, games.home_score),
-                           away_score=COALESCE(excluded.away_score, games.away_score),
-                           status=excluded.status""",
-                    g,
-                )
-        except Exception:
-            pass
-    conn.commit()
-    model.compute_rest_flags(conn, s)
+    # Only pull live/today scoreboards, injuries, and FanDuel quotes for the current season
+    if is_current:
+        today = datetime.now(timezone.utc).date()
+        for delta in (-1, 0, 1, 2):
+            dstr = (today + timedelta(days=delta)).strftime("%Y%m%d")
+            try:
+                for g in espn.fetch_scoreboard(dstr, s):
+                    conn.execute(
+                        """INSERT INTO games(game_id, season, game_date, tipoff_utc, home_team, away_team,
+                                             home_score, away_score, neutral, status)
+                           VALUES (:game_id, :season, :game_date, :tipoff_utc, :home_team, :away_team,
+                                   :home_score, :away_score, :neutral, :status)
+                           ON CONFLICT(game_id) DO UPDATE SET
+                               home_score=COALESCE(excluded.home_score, games.home_score),
+                               away_score=COALESCE(excluded.away_score, games.away_score),
+                               status=excluded.status""",
+                        g,
+                    )
+            except Exception:
+                pass
+        conn.commit()
+        model.compute_rest_flags(conn, s)
 
     n_close = sync_closing_odds(conn, s) if fetch_closing else 0
     n_teams, n_players = sync_bref(conn, s)
-    n_inj = sync_injuries(conn)
-    n_odds = sync_fanduel_odds(conn, s)
-    n_proj = model.compute_projections(conn, s)
+    n_inj = sync_injuries(conn) if is_current else 0
+    n_odds = sync_fanduel_odds(conn, s) if is_current else 0
+    n_proj = model.compute_projections(conn, s) if is_current else 0
     n_picks = log_and_grade_picks(conn, s)
 
     conn.execute(
         "INSERT OR REPLACE INTO meta(key, value) VALUES ('last_refresh', ?)",
         (datetime.now(timezone.utc).isoformat(),),
     )
-    conn.execute(
-        "INSERT OR REPLACE INTO meta(key, value) VALUES ('season', ?)",
-        (str(s),),
-    )
+    if is_current:
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('season', ?)",
+            (str(s),),
+        )
     conn.commit()
     conn.close()
     return {
