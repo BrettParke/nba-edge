@@ -1,6 +1,7 @@
 """FastAPI application for NBA Edge."""
 from __future__ import annotations
 
+import hmac
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -106,7 +107,13 @@ def api_model(season: int | None = Query(default=None)) -> dict:
 
 @app.post("/api/refresh")
 def api_refresh(x_refresh_token: str | None = Header(default=None)) -> dict:
-    if config.REFRESH_TOKEN and x_refresh_token != config.REFRESH_TOKEN:
+    if not config.REFRESH_TOKEN:
+        if not config.ALLOW_UNAUTH_REFRESH:
+            raise HTTPException(
+                status_code=403,
+                detail="Refresh disabled; set NBA_EDGE_REFRESH_TOKEN or NBA_EDGE_ALLOW_UNAUTH_REFRESH=1",
+            )
+    elif not hmac.compare_digest(x_refresh_token or "", config.REFRESH_TOKEN):
         raise HTTPException(status_code=401, detail="Invalid refresh token")
     return ingest.refresh(fetch_closing=False)
 

@@ -17,6 +17,7 @@ ESPN_CORE = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba"
 BREF_BASE = "https://www.basketball-reference.com/leagues"
 
 REFRESH_TOKEN = os.environ.get("NBA_EDGE_REFRESH_TOKEN", "")
+ALLOW_UNAUTH_REFRESH = os.environ.get("NBA_EDGE_ALLOW_UNAUTH_REFRESH", "0") == "1"
 ODDS_WORKERS = int(os.environ.get("NBA_EDGE_ODDS_WORKERS", "12"))
 
 # Model constants (calibrated for NBA regular season)
