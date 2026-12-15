@@ -139,6 +139,7 @@ export default function Players() {
   const [minMpg, setMinMpg] = useState(20);
   const [minGames, setMinGames] = useState(10);
   const [worst, setWorst] = useState<WorstPlayersResponse | null>(null);
+  const [worstError, setWorstError] = useState<string | null>(null);
 
   useEffect(() => {
     fetchJson<{ players: PlayerRow[] }>("/api/players?sort=best_player_score&qualified=false").then((res) => {
@@ -168,9 +169,20 @@ export default function Players() {
 
   useEffect(() => {
     if (activeTab !== "worst") return;
-    fetchJson<WorstPlayersResponse>(`/api/players/worst?min_mpg=${minMpg}&min_games=${minGames}&limit=15`)
-      .then(setWorst)
-      .catch(() => setWorst(null));
+    let cancelled = false;
+    setWorstError(null);
+    const safeMpg = Math.min(48, Math.max(0, Number.isFinite(minMpg) ? minMpg : 0));
+    const safeGames = Math.min(82, Math.max(0, Math.trunc(Number.isFinite(minGames) ? minGames : 0)));
+    fetchJson<WorstPlayersResponse>(`/api/players/worst?min_mpg=${safeMpg}&min_games=${safeGames}&limit=15`)
+      .then((res) => {
+        if (!cancelled) setWorst(res);
+      })
+      .catch((err) => {
+        if (!cancelled) setWorstError(err instanceof Error ? err.message : "Failed to load worst players.");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [activeTab, minMpg, minGames]);
 
   const setTab = (tab: "rankings" | "worst") => {
@@ -237,9 +249,9 @@ export default function Players() {
                 <input
                   type="number"
                   min={0}
-                  max={40}
+                  max={48}
                   value={minMpg}
-                  onChange={(e) => setMinMpg(Math.max(0, Number(e.target.value) || 0))}
+                  onChange={(e) => setMinMpg(Math.min(48, Math.max(0, Number(e.target.value) || 0)))}
                   className="w-16 rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-white"
                 />
               </label>
@@ -247,17 +259,22 @@ export default function Players() {
                 <span className="text-slate-400">Min G</span>
                 <input
                   type="number"
+                  step={1}
                   min={0}
                   max={82}
                   value={minGames}
-                  onChange={(e) => setMinGames(Math.max(0, Number(e.target.value) || 0))}
+                  onChange={(e) => setMinGames(Math.min(82, Math.max(0, Math.trunc(Number(e.target.value) || 0))))}
                   className="w-16 rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-white"
                 />
               </label>
             </div>
           </div>
 
-          {!worst ? (
+          {worstError ? (
+            <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+              {worstError}
+            </div>
+          ) : !worst ? (
             <div className="text-sm text-slate-400">Loading worst players...</div>
           ) : (
             <div className="grid gap-4 lg:grid-cols-3">
