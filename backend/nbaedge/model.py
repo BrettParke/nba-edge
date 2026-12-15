@@ -289,7 +289,15 @@ def run_walk_forward_backtest(conn: sqlite3.Connection, season: int, min_games: 
         ).fetchall()
     ]
     if not games:
-        return {"season": season, "games_evaluated": 0, "ats": {}, "ml": {}, "mae": None, "brier": None}
+        return {
+            "season": season,
+            "games_evaluated": 0,
+            "ats": {},
+            "ml": {},
+            "mae": None,
+            "brier": None,
+            "recent_plays": [],
+        }
 
     by_date: dict[str, list[dict]] = {}
     for g in games:
