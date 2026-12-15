@@ -8,6 +8,8 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 DATA_DIR = Path(os.environ.get("NBA_EDGE_DATA_DIR", str(ROOT_DIR / "data")))
 DB_PATH = Path(os.environ.get("NBA_EDGE_DB", str(DATA_DIR / "nba_edge.sqlite")))
 DATA_RELEASE_URL = os.environ.get("NBA_EDGE_DATA_URL", "")
+DB_REPO = os.environ.get("NBA_EDGE_DB_REPO", "")
+DB_TOKEN = os.environ.get("NBA_EDGE_DB_TOKEN", "")
 
 FANDUEL_URL = "https://sbapi.ks.sportsbook.fanduel.com/api/content-managed-page"
 FANDUEL_APP_KEY = "FhMFpcPWXMeyZxOx"

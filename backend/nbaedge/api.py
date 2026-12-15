@@ -21,7 +21,10 @@ app.add_middleware(
 
 @app.on_event("startup")
 def _startup() -> None:
-    db.bootstrap_from_release()
+    if config.DB_REPO:
+        db.start_remote_sync()
+    else:
+        db.bootstrap_from_release()
     conn = db.connect()
     db.init_db(conn)
     conn.close()
@@ -29,6 +32,11 @@ def _startup() -> None:
 
 @app.get("/api/health")
 def health() -> dict:
+    if config.DB_REPO and not db.is_remote_synced():
+        raise HTTPException(
+            status_code=503,
+            detail="Database has not synced from remote release yet",
+        )
     return {"ok": True}
 
 
@@ -169,6 +177,11 @@ def api_model(season: int | None = Query(default=None)) -> dict:
 
 @app.post("/api/refresh")
 def api_refresh(x_refresh_token: str | None = Header(default=None)) -> dict:
+    if config.DB_REPO:
+        raise HTTPException(
+            status_code=403,
+            detail="Hosted read-only mode; data refreshes automatically from the scheduled GitHub release",
+        )
     if not config.REFRESH_TOKEN:
         if not config.ALLOW_UNAUTH_REFRESH:
             raise HTTPException(

@@ -1,12 +1,24 @@
 """SQLite schema and connection helpers."""
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
+import threading
+import time
 from pathlib import Path
 import requests
 
 from . import config
+
+log = logging.getLogger("nbaedge")
+RELEASE_TAG, RELEASE_ASSET = "data", "nba_edge.sqlite"
+SYNC_SECONDS = 30 * 60
+_remote_synced = False
+
+
+def is_remote_synced() -> bool:
+    return _remote_synced
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS teams (
@@ -212,6 +224,71 @@ CREATE TABLE IF NOT EXISTS meta (
     value TEXT NOT NULL
 );
 """
+
+
+def fetch_remote_release(repo: str, token: str | None = None) -> bytes:
+    """Download the published SQLite snapshot from a GitHub release (supports private repos via token)."""
+    if not token:
+        r = requests.get(
+            f"https://github.com/{repo}/releases/download/{RELEASE_TAG}/{RELEASE_ASSET}",
+            timeout=120,
+        )
+        r.raise_for_status()
+        return r.content
+    auth = {"Authorization": f"Bearer {token}"}
+    rel = requests.get(
+        f"https://api.github.com/repos/{repo}/releases/tags/{RELEASE_TAG}",
+        headers=auth,
+        timeout=30,
+    )
+    rel.raise_for_status()
+    url = next(a["url"] for a in rel.json().get("assets", []) if a["name"] == RELEASE_ASSET)
+    r = requests.get(url, headers={**auth, "Accept": "application/octet-stream"}, timeout=120)
+    r.raise_for_status()
+    return r.content
+
+
+def sync_remote_db(download=None) -> bool:
+    """Download the latest SQLite snapshot into a fresh file and atomically switch DB_PATH to it."""
+    if not config.DB_REPO:
+        return False
+    folder = config.DATA_DIR / "remote"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / f"nba_edge.{time.time_ns()}.sqlite"
+    try:
+        raw = (download or fetch_remote_release)(config.DB_REPO, config.DB_TOKEN or None)
+        if not raw.startswith(b"SQLite format 3\x00"):
+            raise ValueError("Downloaded asset is not a valid SQLite database")
+        dest.write_bytes(raw)
+        con = sqlite3.connect(dest)
+        try:
+            con.execute("SELECT COUNT(*) FROM games").fetchone()
+        finally:
+            con.close()
+    except (requests.RequestException, sqlite3.Error, StopIteration, ValueError) as e:
+        log.warning("database sync failed: %s", e)
+        dest.unlink(missing_ok=True)
+        return False
+    global _remote_synced
+    config.DB_PATH = dest
+    os.environ["NBA_EDGE_DB"] = str(dest)
+    _remote_synced = True
+    for old in folder.iterdir():
+        if not old.name.startswith(dest.name):
+            old.unlink(missing_ok=True)
+    return True
+
+
+def start_remote_sync() -> None:
+    """Sync immediately on startup and refresh periodically in a daemon thread."""
+    ok = sync_remote_db()
+
+    def _loop(synced: bool = ok) -> None:
+        while True:
+            time.sleep(SYNC_SECONDS if synced else 60)
+            synced = sync_remote_db() or synced
+
+    threading.Thread(target=_loop, daemon=True).start()
 
 
 def bootstrap_from_release(path: Path | str | None = None) -> bool:
