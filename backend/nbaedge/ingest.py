@@ -311,7 +311,7 @@ def log_and_grade_picks(conn: sqlite3.Connection, season: int) -> int:
                     WHERE c.game_id = pk.game_id AND c.ml_away IS NOT NULL
                       AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%') AS c_mla
            FROM picks pk JOIN games g ON g.game_id = pk.game_id
-           WHERE g.status = 'final' AND pk.result IS NULL"""
+           WHERE g.status = 'final' AND (pk.result IS NULL OR pk.clv IS NULL)"""
     ).fetchall()
     for pk in ungraded:
         margin = pk["home_score"] - pk["away_score"]
