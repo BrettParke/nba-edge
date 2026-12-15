@@ -267,17 +267,21 @@ def sync_fanduel_odds(conn: sqlite3.Connection, season: int) -> int:
 
 def log_and_grade_picks(conn: sqlite3.Connection, season: int) -> int:
     """Log qualifying ML & spread plays for CLV tracking and grade finished picks."""
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    fresh_cutoff = (now - timedelta(minutes=30)).isoformat()
     rows = conn.execute(
         """SELECT p.*, g.status, g.home_score, g.away_score,
                   o.spread_home, o.spread_home_price, o.spread_away_price, o.ml_home, o.ml_away
            FROM projections p
            JOIN games g ON g.game_id = p.game_id
            LEFT JOIN odds_snapshots o ON o.id = (
-               SELECT id FROM odds_snapshots WHERE game_id = p.game_id ORDER BY captured_at DESC LIMIT 1
+               SELECT id FROM odds_snapshots
+               WHERE game_id = p.game_id AND captured_at >= ?
+               ORDER BY captured_at DESC LIMIT 1
            )
            WHERE p.season = ? AND g.status = 'scheduled'""",
-        (season,),
+        (fresh_cutoff, season),
     ).fetchall()
 
     logged = 0
