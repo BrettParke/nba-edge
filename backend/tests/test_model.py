@@ -159,3 +159,120 @@ def test_accented_injury_and_empty_backtest_and_smoy(tmp_path, monkeypatch):
     smoy = conn.execute("SELECT smoy_score FROM player_stats WHERE player_id='luka-doncic'").fetchone()["smoy_score"]
     assert smoy == 0.0
     conn.close()
+
+
+def test_part2_teams_outlook_rosters_and_worst_players(tmp_path, monkeypatch):
+    db_file = tmp_path / "part2.sqlite"
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    conn = db.connect(db_file)
+    db.init_db(conn)
+
+    # Seed team stats for 3 teams (2 West, 1 East)
+    conn.execute(
+        """INSERT INTO team_stats(season, team, wins, losses, srs, net_rtg, off_rtg, def_rtg, power_score, off_score, def_score)
+           VALUES (2027,'SA',19,5,10.0,10.5,119.4,108.9,99.5,95.0,91.0)"""
+    )
+    conn.execute(
+        """INSERT INTO team_stats(season, team, wins, losses, srs, net_rtg, off_rtg, def_rtg, power_score, off_score, def_score)
+           VALUES (2027,'BOS',15,8,6.6,8.8,116.3,107.5,80.9,76.0,93.0)"""
+    )
+    conn.execute(
+        """INSERT INTO team_stats(season, team, wins, losses, srs, net_rtg, off_rtg, def_rtg, power_score, off_score, def_score)
+           VALUES (2027,'SAC',2,20,-13.0,-13.3,105.0,118.3,12.0,15.0,14.0)"""
+    )
+
+    # Seed completed + remaining games for L10 form and schedule projection
+    conn.execute(
+        "INSERT INTO games(game_id, season, game_date, tipoff_utc, home_team, away_team, home_score, away_score, status) VALUES ('f1',2027,'2026-12-01','2026-12-02T01:00Z','SA','SAC',120,100,'final')"
+    )
+    conn.execute(
+        "INSERT INTO games(game_id, season, game_date, tipoff_utc, home_team, away_team, home_score, away_score, status) VALUES ('f2',2027,'2026-12-05','2026-12-06T01:00Z','BOS','SA',110,115,'final')"
+    )
+    conn.execute(
+        "INSERT INTO games(game_id, season, game_date, tipoff_utc, home_team, away_team, status) VALUES ('s1',2027,'2026-12-20','2026-12-21T01:00Z','SA','SAC','scheduled')"
+    )
+
+    # Seed players: 2 qualified regulars with >=20 MPG & >=10 G, 1 low-MPG player (excluded from Worst)
+    conn.execute(
+        """INSERT INTO player_stats(season, player_id, name, team, pos, age, games, games_started, mpg, mp,
+                                    pts, trb, ast, ts_pct, bpm, dbpm, vorp,
+                                    offense_score, defense_score, two_way_score, best_player_score, tier, qualified, overall_rank)
+           VALUES (2027,'wemby','Victor Wembanyama','SA','C',22,24,24,33.0,792,31.0,12.0,3.5,0.63,14.0,5.0,3.4,94.0,96.0,95.0,99.0,'MVP Candidate',1,1)"""
+    )
+    conn.execute(
+        """INSERT INTO player_stats(season, player_id, name, team, pos, age, games, games_started, mpg, mp,
+                                    pts, trb, ast, ts_pct, bpm, dbpm, vorp,
+                                    offense_score, defense_score, two_way_score, best_player_score, tier, qualified, overall_rank)
+           VALUES (2027,'sa-role','Stephon Castle','SA','PG',21,22,18,27.0,594,12.0,4.0,5.0,0.52,-1.2,0.5,0.4,54.0,68.0,61.0,62.0,'Starter',1,80)"""
+    )
+    conn.execute(
+        """INSERT INTO player_stats(season, player_id, name, team, pos, age, games, games_started, mpg, mp,
+                                    pts, trb, ast, ts_pct, bpm, dbpm, vorp,
+                                    offense_score, defense_score, two_way_score, best_player_score, tier, qualified, overall_rank)
+           VALUES (2027,'bad-regular','Struggling Starter','SAC','SF',24,20,15,25.0,500,7.0,3.0,1.0,0.44,-5.8,-2.1,-0.9,30.2,21.5,25.0,35.2,'Bench / Developing',1,480)"""
+    )
+    conn.execute(
+        """INSERT INTO player_stats(season, player_id, name, team, pos, age, games, games_started, mpg, mp,
+                                    pts, trb, ast, ts_pct, bpm, dbpm, vorp,
+                                    offense_score, defense_score, two_way_score, best_player_score, tier, qualified, overall_rank)
+           VALUES (2027,'deep-bench','Deep Bench Guy','SAC','PF',20,15,0,8.5,128,2.0,1.0,0.5,0.40,-7.0,-3.0,-0.4,20.0,18.0,19.0,22.0,'Bench / Developing',1,499)"""
+    )
+    conn.execute(
+        "INSERT INTO injuries(team, player_name, position, status, comment, updated_at) VALUES ('SA','Stephon Castle','PG','Out','Ankle','2026-12-15T00:00:00Z')"
+    )
+    conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('season', '2027')")
+    conn.commit()
+    conn.close()
+
+    client = TestClient(app)
+
+    # 1. Enriched Team Rankings
+    rt = client.get("/api/teams")
+    assert rt.status_code == 200
+    tdata = rt.json()
+    assert tdata["teams"][0]["team"] == "SA"
+    assert tdata["teams"][0]["power_rank"] == 1
+    assert tdata["teams"][0]["off_rank"] == 1
+    assert tdata["teams"][0]["def_rank"] == 2
+    assert tdata["best_defense"][0]["team"] == "BOS"
+    assert tdata["best_offense"][0]["team"] == "SA"
+
+    # 2. Team Outlook (East & West 15 teams each, L10 form, 82-game projections)
+    ro = client.get("/api/outlook")
+    assert ro.status_code == 200
+    odata = ro.json()
+    assert len(odata["east"]) == 15
+    assert len(odata["west"]) == 15
+    sa_out = next(t for t in odata["west"] if t["team"] == "SA")
+    sac_out = next(t for t in odata["west"] if t["team"] == "SAC")
+    assert sa_out["last10"] == "2-0"
+    assert sa_out["last10_margin"] == 12.5
+    assert sa_out["proj_w"] + sa_out["proj_l"] == 82
+    assert sa_out["proj_w"] > sac_out["proj_w"]
+    assert sa_out["seed"] == 1 and sa_out["outlook"] == "Playoffs"
+    assert sac_out["outlook"] == "Lottery"
+
+    # 3. Team Rosters (supports BRef alias SAS -> SA, Team Rank + League Rank + injury badge)
+    rr = client.get("/api/rosters/SAS")
+    assert rr.status_code == 200
+    rdata = rr.json()
+    assert rdata["team"]["abbr"] == "SA"
+    assert rdata["team"]["power_rank"] == 1
+    assert len(rdata["roster"]) == 2
+    assert rdata["roster"][0]["team_rank"] == 1
+    assert rdata["roster"][0]["league_rank"] == 1
+    assert rdata["roster"][1]["team_rank"] == 2
+    assert rdata["roster"][1]["league_rank"] == 80
+    assert rdata["roster"][1]["injury_status"] == "Out"
+    assert client.get("/api/rosters/NOPE").status_code == 404
+
+    # 4. Worst Players (Regulars Only: 20+ MPG, 10+ games, excludes deep-bench 8.5 MPG)
+    rw = client.get("/api/players/worst")
+    assert rw.status_code == 200
+    wdata = rw.json()
+    assert wdata["eligible_count"] == 3
+    assert wdata["worst_overall"][0]["player_id"] == "bad-regular"
+    assert wdata["worst_overall"][0]["worst_rank"] == 1
+    assert all(p["player_id"] != "deep-bench" for p in wdata["worst_overall"])
+    assert wdata["worst_offense"][0]["player_id"] == "bad-regular"
+    assert wdata["worst_defense"][0]["player_id"] == "bad-regular"

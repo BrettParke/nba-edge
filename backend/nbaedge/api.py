@@ -88,11 +88,48 @@ def api_compare(
         conn.close()
 
 
+@app.get("/api/players/worst")
+def api_worst_players(
+    season: int | None = Query(default=None),
+    min_mpg: float = Query(default=20.0, ge=0.0, le=48.0),
+    min_games: int = Query(default=10, ge=0, le=82),
+    limit: int = Query(default=15, ge=1, le=50),
+) -> dict:
+    conn = db.connect()
+    try:
+        return analytics.get_worst_players(
+            conn, season=season, min_mpg=min_mpg, min_games=min_games, limit=limit
+        )
+    finally:
+        conn.close()
+
+
 @app.get("/api/teams")
 def api_teams(season: int | None = Query(default=None)) -> dict:
     conn = db.connect()
     try:
         return analytics.get_teams_and_awards(conn, season=season)
+    finally:
+        conn.close()
+
+
+@app.get("/api/outlook")
+def api_outlook(season: int | None = Query(default=None)) -> dict:
+    conn = db.connect()
+    try:
+        return analytics.get_team_outlook(conn, season=season)
+    finally:
+        conn.close()
+
+
+@app.get("/api/rosters/{team}")
+def api_roster(team: str, season: int | None = Query(default=None)) -> dict:
+    conn = db.connect()
+    try:
+        res = analytics.get_team_roster(conn, team, season=season)
+        if not res:
+            raise HTTPException(status_code=404, detail="Team not found")
+        return res
     finally:
         conn.close()
 
