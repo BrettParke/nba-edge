@@ -149,37 +149,42 @@ def sync_bref(conn: sqlite3.Connection, season: int) -> tuple[int, int]:
         )
 
     if ps_players:
-        # Enrich games_started from Basketball-Reference so Sixth Man rankings have real start counts
-        gs_by_team: dict[tuple[str, str], int] = {}
-        gs_by_name: dict[str, int] = {}
+        # Enrich games_started, obpm, and dbpm from Basketball-Reference so Sixth Man and Worst Defense have real values
+        bref_by_team: dict[tuple[str, str], dict] = {}
+        bref_by_name: dict[str, dict] = {}
         try:
             for bp in bref.fetch_player_stats(season):
-                if bp.get("games_started") is None:
-                    continue
                 nm = model._norm_name(bp["name"])
-                gs_by_team[(nm, bp["team"])] = bp["games_started"]
-                gs_by_name[nm] = bp["games_started"]
+                bref_by_team[(nm, bp["team"])] = bp
+                bref_by_name[nm] = bp
         except Exception:
             pass
         conn.execute("DELETE FROM player_stats WHERE season = ?", (season,))
         for p in ps_players:
             nm = model._norm_name(p["name"])
+            bp = bref_by_team.get((nm, p["team"])) or bref_by_name.get(nm) or {}
             gs = p.get("games_started")
             if gs is None:
-                gs = gs_by_team.get((nm, p["team"]), gs_by_name.get(nm))
+                gs = bp.get("games_started")
+            obpm = p.get("obpm")
+            if obpm is None:
+                obpm = bp.get("obpm")
+            dbpm = p.get("dbpm")
+            if dbpm is None:
+                dbpm = bp.get("dbpm")
             conn.execute(
                 """INSERT OR REPLACE INTO player_stats(
                        season, player_id, name, team, pos, age, games, games_started,
-                       mpg, mp, pts, trb, ast, stl, blk, tov, ts_pct, per, bpm, vorp,
+                       mpg, mp, pts, trb, ast, stl, blk, tov, ts_pct, per, obpm, dbpm, bpm, vorp,
                        offense_score, defense_score, two_way_score, best_player_score,
                        tier, qualified, pos_rank, overall_rank, updated_at
                    ) VALUES (
                        :season, :player_id, :name, :team, :pos, :age, :games, :games_started,
-                       :mpg, :mp, :pts, :trb, :ast, :stl, :blk, :tov, :ts_pct, :per, :bpm, :vorp,
+                       :mpg, :mp, :pts, :trb, :ast, :stl, :blk, :tov, :ts_pct, :per, :obpm, :dbpm, :bpm, :vorp,
                        :offense_score, :defense_score, :two_way_score, :best_player_score,
                        :tier, :qualified, :pos_rank, :overall_rank, :updated_at
                    )""",
-                {**p, "games_started": gs, "updated_at": now},
+                {**p, "games_started": gs, "obpm": obpm, "dbpm": dbpm, "updated_at": now},
             )
         conn.commit()
         if not ps_teams:
