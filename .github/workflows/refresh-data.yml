@@ -20,7 +20,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p data
-          gh release download data -p nba_edge.sqlite -D data --clobber || true
+          if gh release view data --json assets -q '.assets[].name' 2>/dev/null | grep -qx 'nba_edge.sqlite'; then
+            gh release download data -p nba_edge.sqlite -D data --clobber
+          fi
       - run: |
           cd backend
           pip install -r requirements.txt
