@@ -1,8 +1,10 @@
 """SQLite schema and connection helpers."""
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
+import requests
 
 from . import config
 
@@ -210,6 +212,36 @@ CREATE TABLE IF NOT EXISTS meta (
     value TEXT NOT NULL
 );
 """
+
+
+def bootstrap_from_release(path: Path | str | None = None) -> bool:
+    """Download the published SQLite snapshot when starting a hosted instance with no local DB."""
+    url = config.DATA_RELEASE_URL
+    if not url:
+        return False
+    db_path = Path(path) if path is not None else config.DB_PATH
+    if db_path.exists() and db_path.stat().st_size > 0:
+        return False
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = db_path.with_suffix(".sqlite.tmp")
+    try:
+        r = requests.get(url, timeout=60, stream=True)
+        r.raise_for_status()
+        with tmp_path.open("wb") as fh:
+            first = True
+            for chunk in r.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                if first:
+                    if not chunk.startswith(b"SQLite format 3\x00"):
+                        raise ValueError("Downloaded asset is not a valid SQLite database")
+                    first = False
+                fh.write(chunk)
+        os.replace(tmp_path, db_path)
+        return True
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        return False
 
 
 def connect(path: Path | str | None = None) -> sqlite3.Connection:

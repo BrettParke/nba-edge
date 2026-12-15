@@ -21,6 +21,7 @@ app.add_middleware(
 
 @app.on_event("startup")
 def _startup() -> None:
+    db.bootstrap_from_release()
     conn = db.connect()
     db.init_db(conn)
     conn.close()
