@@ -173,6 +173,8 @@ def sync_bref(conn: sqlite3.Connection, season: int) -> tuple[int, int]:
 
     # Fallback to Basketball-Reference players if Proof Sports is unavailable
     p_rows = bref.fetch_player_stats(season)
+    if p_rows:
+        conn.execute("DELETE FROM player_stats WHERE season = ?", (season,))
     for p in p_rows:
         conn.execute(
             """INSERT OR REPLACE INTO player_stats(
