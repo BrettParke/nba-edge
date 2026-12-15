@@ -149,15 +149,9 @@ export default function PlayerProfile() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
         <Link to="/players" className="text-xs text-slate-400 hover:text-white">
           ← Back to Players
-        </Link>
-        <Link
-          to={`/players?a=${encodeURIComponent(p.player_id)}`}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-        >
-          Compare Head-to-Head
         </Link>
       </div>
 

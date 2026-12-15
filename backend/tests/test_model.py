@@ -121,8 +121,7 @@ def test_end_to_end_db_and_api(tmp_path, monkeypatch):
     assert body["games"][0]["projection"]["injury_adj_pts"] < 0  # CLE missing Mitchell hurts home
 
     r2 = client.get("/api/players/compare?a=victor-wembanyama&b=donovan-mitchell")
-    assert r2.status_code == 200
-    assert r2.json()["winner"] == "Victor Wembanyama"
+    assert r2.status_code == 404
 
     # Refresh fails closed when no token or opt-in is configured
     r3 = client.post("/api/refresh")
