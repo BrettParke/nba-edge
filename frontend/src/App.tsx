@@ -2,8 +2,10 @@ import { NavLink, Route, Routes } from "react-router-dom";
 import Slate from "./pages/Slate";
 import Game from "./pages/Game";
 import Players from "./pages/Players";
+import PlayerProfile from "./pages/PlayerProfile";
 import Rosters from "./pages/Rosters";
 import Teams from "./pages/Teams";
+import TeamProfile from "./pages/TeamProfile";
 import Outlook from "./pages/Outlook";
 import Model from "./pages/Model";
 
@@ -55,8 +57,10 @@ export default function App() {
           <Route path="/" element={<Slate />} />
           <Route path="/game/:gameId" element={<Game />} />
           <Route path="/players" element={<Players />} />
+          <Route path="/players/:playerId" element={<PlayerProfile />} />
           <Route path="/rosters" element={<Rosters />} />
           <Route path="/teams" element={<Teams />} />
+          <Route path="/teams/:teamAbbr" element={<TeamProfile />} />
           <Route path="/outlook" element={<Outlook />} />
           <Route path="/model" element={<Model />} />
         </Routes>

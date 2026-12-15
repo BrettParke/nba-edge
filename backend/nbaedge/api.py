@@ -104,11 +104,35 @@ def api_worst_players(
         conn.close()
 
 
+@app.get("/api/players/{player_id}")
+def api_player_profile(player_id: str, season: int | None = Query(default=None)) -> dict:
+    conn = db.connect()
+    try:
+        res = analytics.get_player_profile(conn, player_id, season=season)
+        if not res:
+            raise HTTPException(status_code=404, detail="Player not found")
+        return res
+    finally:
+        conn.close()
+
+
 @app.get("/api/teams")
 def api_teams(season: int | None = Query(default=None)) -> dict:
     conn = db.connect()
     try:
         return analytics.get_teams_and_awards(conn, season=season)
+    finally:
+        conn.close()
+
+
+@app.get("/api/teams/{team_abbr}")
+def api_team_profile(team_abbr: str, season: int | None = Query(default=None)) -> dict:
+    conn = db.connect()
+    try:
+        res = analytics.get_team_profile(conn, team_abbr, season=season)
+        if not res:
+            raise HTTPException(status_code=404, detail="Team not found")
+        return res
     finally:
         conn.close()
 

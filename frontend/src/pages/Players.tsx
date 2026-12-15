@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { fetchJson } from "../api";
 import { fmtNum, scoreColor } from "../fmt";
 import { Badge, Card } from "../ui";
@@ -103,8 +103,16 @@ function WorstBoard({
               rows.map((p) => (
                 <tr key={p.player_id} className="border-b border-slate-900 hover:bg-slate-800/40">
                   <td className="py-1.5 pr-1.5 font-mono text-slate-500">{p.worst_rank}</td>
-                  <td className="py-1.5 pr-2 font-medium text-white">{p.name}</td>
-                  <td className="py-1.5 pr-1.5 text-slate-400">{p.team}</td>
+                  <td className="py-1.5 pr-2 font-medium text-white">
+                    <Link to={`/players/${encodeURIComponent(p.player_id)}`} className="hover:text-emerald-300">
+                      {p.name}
+                    </Link>
+                  </td>
+                  <td className="py-1.5 pr-1.5 text-slate-400">
+                    <Link to={`/teams/${p.team}`} className="hover:text-emerald-300">
+                      {p.team}
+                    </Link>
+                  </td>
                   <td className="py-1.5 pr-1.5 text-right font-mono text-slate-300">{fmtNum(p.mpg)}</td>
                   <td className="py-1.5 pr-1.5 text-right">
                     <span className={`rounded px-1.5 py-0.5 font-mono font-bold ${worstPill(scoreOf(p))}`}>
@@ -132,7 +140,8 @@ export default function Players() {
   const [pos, setPos] = useState("ALL");
   const [qualified, setQualified] = useState(true);
   const [sort, setSort] = useState("best_player_score");
-  const [compA, setCompA] = useState("");
+  const preselectA = searchParams.get("a") || "";
+  const [compA, setCompA] = useState(preselectA);
   const [compB, setCompB] = useState("");
   const [comparison, setComparison] = useState<CompareResult | null>(null);
 
@@ -142,14 +151,20 @@ export default function Players() {
   const [worstError, setWorstError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (preselectA) setCompA(preselectA);
+  }, [preselectA]);
+
+  useEffect(() => {
     fetchJson<{ players: PlayerRow[] }>("/api/players?sort=best_player_score&qualified=false").then((res) => {
       setAllPlayers(res.players);
       if (res.players.length >= 2) {
-        setCompA((prev) => prev || res.players[0].player_id);
-        setCompB((prev) => prev || res.players[1].player_id);
+        const chosenA = preselectA || res.players[0].player_id;
+        const fallbackB = res.players.find((p) => p.player_id !== chosenA)?.player_id || res.players[1].player_id;
+        setCompA((prev) => prev || chosenA);
+        setCompB((prev) => (prev && prev !== chosenA ? prev : fallbackB));
       }
     });
-  }, []);
+  }, [preselectA]);
 
   useEffect(() => {
     const params = new URLSearchParams({ sort, qualified: String(qualified) });
@@ -397,7 +412,14 @@ export default function Players() {
               <div className="mt-4 grid gap-3 border-t border-slate-800 pt-3 text-xs sm:grid-cols-2">
                 {[comparison.player_a, comparison.player_b].map((pl) => (
                   <div key={pl.player_id} className="space-y-1.5 rounded-lg bg-slate-950/60 p-3">
-                    <div className="font-semibold text-white">{pl.name}</div>
+                    <div className="flex items-center justify-between font-semibold text-white">
+                      <Link to={`/players/${encodeURIComponent(pl.player_id)}`} className="hover:text-emerald-300">
+                        {pl.name}
+                      </Link>
+                      <Link to={`/teams/${pl.team}`} className="text-xs font-normal text-slate-400 hover:text-emerald-300">
+                        {pl.team}
+                      </Link>
+                    </div>
                     <div className="flex flex-wrap items-center gap-1">
                       <span className="text-slate-400">Strengths:</span>
                       {pl.strengths.map((s) => (
@@ -476,8 +498,16 @@ export default function Players() {
                   {players.slice(0, 150).map((p, i) => (
                     <tr key={p.player_id} className="border-b border-slate-900 hover:bg-slate-800/40">
                       <td className="py-1.5 pr-2 font-mono text-slate-500">{p.overall_rank ?? i + 1}</td>
-                      <td className="py-1.5 pr-3 font-medium text-white">{p.name}</td>
-                      <td className="py-1.5 pr-2 text-slate-300">{p.team}</td>
+                      <td className="py-1.5 pr-3 font-medium text-white">
+                        <Link to={`/players/${encodeURIComponent(p.player_id)}`} className="hover:text-emerald-300">
+                          {p.name}
+                        </Link>
+                      </td>
+                      <td className="py-1.5 pr-2 text-slate-300">
+                        <Link to={`/teams/${p.team}`} className="hover:text-emerald-300">
+                          {p.team}
+                        </Link>
+                      </td>
                       <td className="py-1.5 pr-2 text-slate-400">{p.pos}</td>
                       <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.mpg)}</td>
                       <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.pts)}</td>
