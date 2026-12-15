@@ -1,0 +1,234 @@
+"""SQLite schema and connection helpers."""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS teams (
+    abbr TEXT PRIMARY KEY,
+    bref_abbr TEXT NOT NULL,
+    espn_id TEXT,
+    name TEXT NOT NULL,
+    conference TEXT NOT NULL,
+    division TEXT NOT NULL,
+    logo TEXT,
+    color TEXT
+);
+
+CREATE TABLE IF NOT EXISTS games (
+    game_id TEXT PRIMARY KEY,
+    season INTEGER NOT NULL,
+    game_date TEXT NOT NULL,
+    tipoff_utc TEXT NOT NULL,
+    home_team TEXT NOT NULL,
+    away_team TEXT NOT NULL,
+    home_score INTEGER,
+    away_score INTEGER,
+    neutral INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'scheduled',
+    home_rest_days INTEGER,
+    away_rest_days INTEGER,
+    home_b2b INTEGER NOT NULL DEFAULT 0,
+    away_b2b INTEGER NOT NULL DEFAULT 0,
+    home_3in4 INTEGER NOT NULL DEFAULT 0,
+    away_3in4 INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_games_season_date ON games(season, game_date);
+
+CREATE TABLE IF NOT EXISTS closing_odds (
+    game_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    spread_home REAL,
+    ml_home REAL,
+    ml_away REAL,
+    total REAL,
+    open_spread_home REAL,
+    open_ml_home REAL,
+    open_ml_away REAL,
+    PRIMARY KEY (game_id, provider)
+);
+
+CREATE TABLE IF NOT EXISTS odds_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id TEXT NOT NULL,
+    captured_at TEXT NOT NULL,
+    book TEXT NOT NULL,
+    spread_home REAL,
+    spread_home_price REAL,
+    spread_away_price REAL,
+    ml_home REAL,
+    ml_away REAL,
+    total REAL
+);
+CREATE INDEX IF NOT EXISTS idx_odds_snap_game ON odds_snapshots(game_id, captured_at);
+
+CREATE TABLE IF NOT EXISTS team_stats (
+    season INTEGER NOT NULL,
+    team TEXT NOT NULL,
+    wins INTEGER,
+    losses INTEGER,
+    mov REAL,
+    sos REAL,
+    srs REAL,
+    off_rtg REAL,
+    def_rtg REAL,
+    net_rtg REAL,
+    pace REAL,
+    ftr REAL,
+    three_par REAL,
+    ts_pct REAL,
+    efg_pct REAL,
+    tov_pct REAL,
+    orb_pct REAL,
+    ft_fga REAL,
+    opp_efg_pct REAL,
+    opp_tov_pct REAL,
+    drb_pct REAL,
+    opp_ft_fga REAL,
+    power_score REAL,
+    off_score REAL,
+    def_score REAL,
+    updated_at TEXT,
+    PRIMARY KEY (season, team)
+);
+
+CREATE TABLE IF NOT EXISTS player_stats (
+    season INTEGER NOT NULL,
+    player_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    team TEXT NOT NULL,
+    pos TEXT,
+    age INTEGER,
+    games INTEGER,
+    games_started INTEGER,
+    mpg REAL,
+    mp INTEGER,
+    pts REAL,
+    trb REAL,
+    ast REAL,
+    stl REAL,
+    blk REAL,
+    tov REAL,
+    fg_pct REAL,
+    fg3_pct REAL,
+    ft_pct REAL,
+    per REAL,
+    ts_pct REAL,
+    usg_pct REAL,
+    orb_pct REAL,
+    drb_pct REAL,
+    trb_pct REAL,
+    ast_pct REAL,
+    stl_pct REAL,
+    blk_pct REAL,
+    tov_pct REAL,
+    ows REAL,
+    dws REAL,
+    ws REAL,
+    ws_per_48 REAL,
+    obpm REAL,
+    dbpm REAL,
+    bpm REAL,
+    vorp REAL,
+    headshot TEXT,
+    offense_score REAL,
+    defense_score REAL,
+    two_way_score REAL,
+    best_player_score REAL,
+    workload_score REAL,
+    mvp_score REAL,
+    dpoy_score REAL,
+    smoy_score REAL,
+    tier TEXT,
+    qualified INTEGER NOT NULL DEFAULT 0,
+    pos_rank INTEGER,
+    overall_rank INTEGER,
+    pct_json TEXT,
+    strengths_json TEXT,
+    weaknesses_json TEXT,
+    updated_at TEXT,
+    PRIMARY KEY (season, player_id)
+);
+CREATE INDEX IF NOT EXISTS idx_player_stats_team ON player_stats(season, team);
+
+CREATE TABLE IF NOT EXISTS injuries (
+    team TEXT NOT NULL,
+    player_name TEXT NOT NULL,
+    espn_player_id TEXT,
+    position TEXT,
+    status TEXT NOT NULL,
+    comment TEXT,
+    headshot TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (team, player_name)
+);
+
+CREATE TABLE IF NOT EXISTS projections (
+    game_id TEXT PRIMARY KEY,
+    season INTEGER NOT NULL,
+    computed_at TEXT NOT NULL,
+    home_rating REAL NOT NULL,
+    away_rating REAL NOT NULL,
+    hca_pts REAL NOT NULL,
+    rest_adj_pts REAL NOT NULL,
+    injury_adj_pts REAL NOT NULL,
+    home_injury_pts REAL NOT NULL,
+    away_injury_pts REAL NOT NULL,
+    proj_margin REAL NOT NULL,
+    proj_spread_home REAL NOT NULL,
+    home_win_prob REAL NOT NULL,
+    away_win_prob REAL NOT NULL,
+    model_ml_home INTEGER NOT NULL,
+    model_ml_away INTEGER NOT NULL,
+    details_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS picks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id TEXT NOT NULL,
+    market TEXT NOT NULL,
+    side TEXT NOT NULL,
+    logged_at TEXT NOT NULL,
+    book TEXT NOT NULL,
+    line REAL,
+    price REAL NOT NULL,
+    model_spread REAL,
+    model_prob REAL,
+    edge REAL NOT NULL,
+    close_line REAL,
+    close_price REAL,
+    clv REAL,
+    result TEXT,
+    UNIQUE(game_id, market, side)
+);
+
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+
+def connect(path: Path | str | None = None) -> sqlite3.Connection:
+    db_path = Path(path) if path is not None else config.DB_PATH
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=OFF")
+    return conn
+
+
+def init_db(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA)
+    # Seed canonical 30 NBA teams
+    for abbr, (bref, name, conf, div) in config.NBA_TEAMS.items():
+        conn.execute(
+            """INSERT OR IGNORE INTO teams(abbr, bref_abbr, name, conference, division)
+               VALUES (?, ?, ?, ?, ?)""",
+            (abbr, bref, name, conf, div),
+        )
+    conn.commit()

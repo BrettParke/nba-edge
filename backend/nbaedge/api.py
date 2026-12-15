@@ -1,0 +1,126 @@
+"""FastAPI application for NBA Edge."""
+from __future__ import annotations
+
+from pathlib import Path
+from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import analytics, config, db, ingest
+
+app = FastAPI(title="NBA Edge", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    conn = db.connect()
+    db.init_db(conn)
+    conn.close()
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {"ok": True}
+
+
+@app.get("/api/slate")
+def api_slate(date: str | None = Query(default=None), season: int | None = Query(default=None)) -> dict:
+    conn = db.connect()
+    try:
+        return analytics.get_slate(conn, target_date=date, season=season)
+    finally:
+        conn.close()
+
+
+@app.get("/api/games/{game_id}")
+def api_game(game_id: str) -> dict:
+    conn = db.connect()
+    try:
+        res = analytics.get_game_detail(conn, game_id)
+        if not res:
+            raise HTTPException(status_code=404, detail="Game not found")
+        return res
+    finally:
+        conn.close()
+
+
+@app.get("/api/players")
+def api_players(
+    season: int | None = Query(default=None),
+    team: str | None = Query(default=None),
+    pos: str | None = Query(default=None),
+    qualified: bool = Query(default=False),
+    q: str | None = Query(default=None),
+    sort: str = Query(default="best_player_score"),
+) -> dict:
+    conn = db.connect()
+    try:
+        return analytics.get_players(
+            conn, season=season, team=team, pos=pos,
+            qualified_only=qualified, q=q, sort_by=sort,
+        )
+    finally:
+        conn.close()
+
+
+@app.get("/api/players/compare")
+def api_compare(
+    a: str = Query(...),
+    b: str = Query(...),
+    season: int | None = Query(default=None),
+) -> dict:
+    conn = db.connect()
+    try:
+        res = analytics.compare_players(conn, a, b, season=season)
+        if not res:
+            raise HTTPException(status_code=404, detail="Player not found")
+        return res
+    finally:
+        conn.close()
+
+
+@app.get("/api/teams")
+def api_teams(season: int | None = Query(default=None)) -> dict:
+    conn = db.connect()
+    try:
+        return analytics.get_teams_and_awards(conn, season=season)
+    finally:
+        conn.close()
+
+
+@app.get("/api/model")
+def api_model(season: int | None = Query(default=None)) -> dict:
+    conn = db.connect()
+    try:
+        return analytics.get_model_summary(conn, season=season)
+    finally:
+        conn.close()
+
+
+@app.post("/api/refresh")
+def api_refresh(x_refresh_token: str | None = Header(default=None)) -> dict:
+    if config.REFRESH_TOKEN and x_refresh_token != config.REFRESH_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+    return ingest.refresh(fetch_closing=False)
+
+
+# Serve built React frontend if present
+DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if DIST.exists():
+    assets = DIST / "assets"
+    if assets.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
+
+    @app.get("/{full_path:path}")
+    def spa_fallback(full_path: str):
+        target = DIST / full_path
+        if full_path and target.is_file():
+            return FileResponse(str(target))
+        return FileResponse(str(DIST / "index.html"))

@@ -1,0 +1,251 @@
+import { useEffect, useState } from "react";
+import { fetchJson } from "../api";
+import { fmtNum, scoreColor } from "../fmt";
+import { Badge, Card } from "../ui";
+
+interface PlayerRow {
+  player_id: string;
+  name: string;
+  team: string;
+  pos: string;
+  age: number | null;
+  games: number;
+  mpg: number;
+  pts: number;
+  trb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  ts_pct: number | null;
+  per: number | null;
+  bpm: number | null;
+  vorp: number | null;
+  offense_score: number | null;
+  defense_score: number | null;
+  two_way_score: number | null;
+  best_player_score: number | null;
+  workload_score: number | null;
+  tier: string;
+  qualified: number;
+  overall_rank: number | null;
+}
+
+interface CompareResult {
+  winner: string;
+  score_diff: number;
+  player_a: PlayerRow & { percentiles: Record<string, number>; strengths: string[]; weaknesses: string[] };
+  player_b: PlayerRow & { percentiles: Record<string, number>; strengths: string[]; weaknesses: string[] };
+}
+
+export default function Players() {
+  const [players, setPlayers] = useState<PlayerRow[]>([]);
+  const [q, setQ] = useState("");
+  const [pos, setPos] = useState("ALL");
+  const [qualified, setQualified] = useState(true);
+  const [sort, setSort] = useState("best_player_score");
+  const [compA, setCompA] = useState("");
+  const [compB, setCompB] = useState("");
+  const [comparison, setComparison] = useState<CompareResult | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams({ sort, qualified: String(qualified) });
+    if (pos !== "ALL") params.set("pos", pos);
+    if (q.trim()) params.set("q", q.trim());
+    fetchJson<{ players: PlayerRow[] }>(`/api/players?${params.toString()}`).then((res) => {
+      setPlayers(res.players);
+      if (!compA && res.players.length >= 2) {
+        setCompA(res.players[0].player_id);
+        setCompB(res.players[1].player_id);
+      }
+    });
+  }, [q, pos, qualified, sort]);
+
+  useEffect(() => {
+    if (!compA || !compB || compA === compB) return;
+    fetchJson<CompareResult>(`/api/players/compare?a=${encodeURIComponent(compA)}&b=${encodeURIComponent(compB)}`)
+      .then(setComparison)
+      .catch(() => setComparison(null));
+  }, [compA, compB]);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-white">Player Rankings & Head-to-Head</h1>
+        <p className="text-sm text-slate-400">
+          Live Proof Sports player ratings (Offense, Defense, Two-Way, Rating) powering Out-injury adjustments.
+        </p>
+      </div>
+
+      {comparison && (
+        <Card
+          title="Player Profile & Head-to-Head"
+          right={<Badge tone="emerald">Edge: {comparison.winner} (+{comparison.score_diff.toFixed(1)})</Badge>}
+        >
+          <div className="mb-4 grid gap-3 sm:grid-cols-2">
+            <select
+              value={compA}
+              onChange={(e) => setCompA(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            >
+              {players.slice(0, 200).map((p) => (
+                <option key={p.player_id} value={p.player_id}>
+                  #{p.overall_rank} {p.name} ({p.team} · {p.pos})
+                </option>
+              ))}
+            </select>
+            <select
+              value={compB}
+              onChange={(e) => setCompB(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            >
+              {players.slice(0, 200).map((p) => (
+                <option key={p.player_id} value={p.player_id}>
+                  #{p.overall_rank} {p.name} ({p.team} · {p.pos})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="space-y-1.5 text-xs">
+              {[
+                ["Rating", comparison.player_a.best_player_score, comparison.player_b.best_player_score],
+                ["Offense", comparison.player_a.offense_score, comparison.player_b.offense_score],
+                ["Defense", comparison.player_a.defense_score, comparison.player_b.defense_score],
+                ["Two-Way", comparison.player_a.two_way_score, comparison.player_b.two_way_score],
+                ["PTS", comparison.player_a.pts, comparison.player_b.pts],
+                ["TRB", comparison.player_a.trb, comparison.player_b.trb],
+                ["AST", comparison.player_a.ast, comparison.player_b.ast],
+                ["BPM", comparison.player_a.bpm, comparison.player_b.bpm],
+                ["VORP", comparison.player_a.vorp, comparison.player_b.vorp],
+              ].map(([label, aVal, bVal]) => {
+                const aN = Number(aVal ?? 0);
+                const bN = Number(bVal ?? 0);
+                return (
+                  <div key={String(label)} className="grid grid-cols-3 rounded bg-slate-950/60 px-3 py-1.5">
+                    <span className={`font-mono ${aN > bN ? "font-bold text-emerald-400" : "text-slate-300"}`}>
+                      {fmtNum(aVal as number | null)}
+                    </span>
+                    <span className="text-center text-slate-400">{label}</span>
+                    <span className={`text-right font-mono ${bN > aN ? "font-bold text-emerald-400" : "text-slate-300"}`}>
+                      {fmtNum(bVal as number | null)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              {Object.keys(comparison.player_a.percentiles).map((cat) => {
+                const pa = comparison.player_a.percentiles[cat] ?? 50;
+                const pb = comparison.player_b.percentiles[cat] ?? 50;
+                return (
+                  <div key={cat} className="grid grid-cols-12 items-center gap-2">
+                    <span className="col-span-2 text-right font-mono text-slate-300">{pa}</span>
+                    <span className="col-span-8 text-center text-slate-400">{cat}</span>
+                    <span className="col-span-2 font-mono text-slate-300">{pb}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </Card>
+      )}
+
+      <Card title={`All Players (${players.length})`}>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search player..."
+            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white"
+          />
+          <select
+            value={pos}
+            onChange={(e) => setPos(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white"
+          >
+            {["ALL", "PG", "SG", "SF", "PF", "C"].map((p) => (
+              <option key={p} value={p}>{p === "ALL" ? "All Positions" : p}</option>
+            ))}
+          </select>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white"
+          >
+            <option value="best_player_score">Sort: Rating</option>
+            <option value="offense_score">Sort: Offense</option>
+            <option value="defense_score">Sort: Defense</option>
+            <option value="two_way_score">Sort: Two-Way</option>
+            <option value="bpm">Sort: BPM</option>
+            <option value="pts">Sort: PPG</option>
+          </select>
+          <label className="flex items-center gap-1.5 text-xs text-slate-300">
+            <input type="checkbox" checked={qualified} onChange={(e) => setQualified(e.target.checked)} />
+            Qualified only
+          </label>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-800 text-slate-400">
+                <th className="py-2 pr-2">#</th>
+                <th className="py-2 pr-3">Player</th>
+                <th className="py-2 pr-2">Tm</th>
+                <th className="py-2 pr-2">Pos</th>
+                <th className="py-2 pr-2 text-right">MPG</th>
+                <th className="py-2 pr-2 text-right">PTS</th>
+                <th className="py-2 pr-2 text-right">TRB</th>
+                <th className="py-2 pr-2 text-right">AST</th>
+                <th className="py-2 pr-2 text-right">BPM</th>
+                <th className="py-2 pr-2 text-right">Off</th>
+                <th className="py-2 pr-2 text-right">Def</th>
+                <th className="py-2 pr-2 text-right">2-Way</th>
+                <th className="py-2 pr-2 text-right">Rating</th>
+                <th className="py-2">Tier</th>
+              </tr>
+            </thead>
+            <tbody>
+              {players.slice(0, 150).map((p, i) => (
+                <tr key={p.player_id} className="border-b border-slate-900 hover:bg-slate-800/40">
+                  <td className="py-1.5 pr-2 font-mono text-slate-500">{p.overall_rank ?? i + 1}</td>
+                  <td className="py-1.5 pr-3 font-medium text-white">{p.name}</td>
+                  <td className="py-1.5 pr-2 text-slate-300">{p.team}</td>
+                  <td className="py-1.5 pr-2 text-slate-400">{p.pos}</td>
+                  <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.mpg)}</td>
+                  <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.pts)}</td>
+                  <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.trb)}</td>
+                  <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.ast)}</td>
+                  <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.bpm)}</td>
+                  <td className="py-1.5 pr-2 text-right">
+                    <span className={`rounded px-1.5 py-0.5 font-mono ${scoreColor(p.offense_score)}`}>
+                      {fmtNum(p.offense_score)}
+                    </span>
+                  </td>
+                  <td className="py-1.5 pr-2 text-right">
+                    <span className={`rounded px-1.5 py-0.5 font-mono ${scoreColor(p.defense_score)}`}>
+                      {fmtNum(p.defense_score)}
+                    </span>
+                  </td>
+                  <td className="py-1.5 pr-2 text-right">
+                    <span className={`rounded px-1.5 py-0.5 font-mono ${scoreColor(p.two_way_score)}`}>
+                      {fmtNum(p.two_way_score)}
+                    </span>
+                  </td>
+                  <td className="py-1.5 pr-2 text-right">
+                    <span className={`rounded px-1.5 py-0.5 font-mono font-bold ${scoreColor(p.best_player_score)}`}>
+                      {fmtNum(p.best_player_score)}
+                    </span>
+                  </td>
+                  <td className="py-1.5 text-slate-400">{p.tier}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}
