@@ -29,8 +29,8 @@ interface ModelResponse {
       score: string;
       proj_spread: number;
       close_spread: number | null;
-      ats_pick: { side: string; edge: number; result: string } | null;
-      ml_pick: { side: string; price: number; edge: number; result: string } | null;
+      ats_pick: { team: string; edge: number; result: string } | null;
+      ml_pick: { team: string; price: number; edge: number; result: string } | null;
     }>;
   };
   logged_picks: Array<{
@@ -111,14 +111,14 @@ export default function Model() {
                   <td className="py-1.5 pr-3">
                     {r.ats_pick ? (
                       <Badge tone={r.ats_pick.result === "win" ? "emerald" : r.ats_pick.result === "loss" ? "rose" : "slate"}>
-                        {r.ats_pick.side} ({r.ats_pick.edge}p) · {r.ats_pick.result}
+                        {r.ats_pick.team} ({r.ats_pick.edge}p) · {r.ats_pick.result}
                       </Badge>
                     ) : "—"}
                   </td>
                   <td className="py-1.5">
                     {r.ml_pick ? (
                       <Badge tone={r.ml_pick.result === "win" ? "emerald" : r.ml_pick.result === "loss" ? "rose" : "slate"}>
-                        {r.ml_pick.side} {fmtMl(r.ml_pick.price)} ({r.ml_pick.edge}%) · {r.ml_pick.result}
+                        {r.ml_pick.team} {fmtMl(r.ml_pick.price)} ({r.ml_pick.edge}%) · {r.ml_pick.result}
                       </Badge>
                     ) : "—"}
                   </td>
