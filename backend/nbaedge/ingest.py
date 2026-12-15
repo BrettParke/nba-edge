@@ -132,8 +132,24 @@ def sync_bref(conn: sqlite3.Connection, season: int) -> tuple[int, int]:
         )
 
     if ps_players:
+        # Enrich games_started from Basketball-Reference so Sixth Man rankings have real start counts
+        gs_by_team: dict[tuple[str, str], int] = {}
+        gs_by_name: dict[str, int] = {}
+        try:
+            for bp in bref.fetch_player_stats(season):
+                if bp.get("games_started") is None:
+                    continue
+                nm = model._norm_name(bp["name"])
+                gs_by_team[(nm, bp["team"])] = bp["games_started"]
+                gs_by_name[nm] = bp["games_started"]
+        except Exception:
+            pass
         conn.execute("DELETE FROM player_stats WHERE season = ?", (season,))
         for p in ps_players:
+            nm = model._norm_name(p["name"])
+            gs = p.get("games_started")
+            if gs is None:
+                gs = gs_by_team.get((nm, p["team"]), gs_by_name.get(nm))
             conn.execute(
                 """INSERT OR REPLACE INTO player_stats(
                        season, player_id, name, team, pos, age, games, games_started,
@@ -146,7 +162,7 @@ def sync_bref(conn: sqlite3.Connection, season: int) -> tuple[int, int]:
                        :offense_score, :defense_score, :two_way_score, :best_player_score,
                        :tier, :qualified, :pos_rank, :overall_rank, :updated_at
                    )""",
-                {**p, "updated_at": now},
+                {**p, "games_started": gs, "updated_at": now},
             )
         conn.commit()
         if not ps_teams:

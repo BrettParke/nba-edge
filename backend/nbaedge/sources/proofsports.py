@@ -87,7 +87,7 @@ def fetch_players(season: int) -> list[dict]:
             "pos": _cell("Pos"),
             "age": _i(_cell("Age")),
             "games": games,
-            "games_started": 0,
+            "games_started": None,
             "mpg": mpg,
             "mp": mp,
             "pts": _f(_cell("PTS")) or 0.0,

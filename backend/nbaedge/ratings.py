@@ -138,7 +138,7 @@ def compute_player_scores(conn: sqlite3.Connection, season: int, *, preserve_exi
     for i, r in enumerate(rows):
         mp = r["mp"] or 0
         g = r["games"] or 0
-        gs = r["games_started"] or 0
+        gs = r["games_started"]
         pg = _pos_group(r["pos"])
 
         # Offense 0-100
@@ -189,7 +189,7 @@ def compute_player_scores(conn: sqlite3.Connection, season: int, *, preserve_exi
         wp = team_wp.get(r["team"], 0.5)
         mvp_s = round(0.62 * best_s + 0.22 * p_vorp[i] + 0.16 * (wp * 100.0), 1) if qualified else 0.0
         dpoy_s = round(0.75 * def_s + 0.15 * p_work[i] + 0.10 * (wp * 100.0), 1) if qualified else 0.0
-        is_sixth = qualified and g >= 8 and (gs / max(g, 1)) < 0.5
+        is_sixth = qualified and g >= 8 and gs is not None and (gs / max(g, 1)) < 0.5
         smoy_s = round(0.65 * best_s + 0.20 * p_scoring[i] + 0.15 * work_s, 1) if is_sixth else 0.0
 
         pcts = {
