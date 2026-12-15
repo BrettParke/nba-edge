@@ -128,10 +128,7 @@ def compute_player_scores(conn: sqlite3.Connection, season: int, *, preserve_exi
         [(r["blk"] or 0.0) * 0.6 + (r["blk_pct"] or 0.0) * 0.4 for r in rows],
         higher_is_better=True,
     )
-    p_dreb = _pct_ranks(
-        [r["drb_pct"] if r["drb_pct"] is not None else r["trb"] for r in rows],
-        higher_is_better=True,
-    )
+    p_dreb = _pct_ranks([r["drb_pct"] for r in rows], higher_is_better=True)
     p_bpm = _pct_ranks([r["bpm"] for r in rows], higher_is_better=True)
     p_vorp = _pct_ranks([r["vorp"] for r in rows], higher_is_better=True)
     p_per = _pct_ranks([r["per"] for r in rows], higher_is_better=True)
