@@ -1,9 +1,11 @@
 """Unit tests for NBA Edge model, oddsmath, ratings, injuries, and API."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi.testclient import TestClient
 
-from nbaedge import config, db, model, oddsmath, ratings
+from nbaedge import analytics, config, db, model, oddsmath, ratings
 from nbaedge.api import app
 from nbaedge.sources import fanduel
 
@@ -126,6 +128,49 @@ def test_end_to_end_db_and_api(tmp_path, monkeypatch):
     # Refresh fails closed when no token or opt-in is configured
     r3 = client.post("/api/refresh")
     assert r3.status_code == 403
+
+
+def test_slate_relative_dates_in_eastern_time(tmp_path, monkeypatch):
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz):
+            return cls(2027, 1, 1, 2, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(analytics, "datetime", FixedDateTime)
+    db_file = tmp_path / "slate.sqlite"
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    conn = db.connect(db_file)
+    db.init_db(conn)
+    conn.executemany(
+        """INSERT INTO games(game_id, season, game_date, tipoff_utc, home_team, away_team, home_score, away_score, status)
+           VALUES (?, 2027, ?, ?, 'SA', 'CLE', ?, ?, ?)""",
+        [
+            ("yesterday", "2026-12-30", "2026-12-31T01:00Z", 118, 104, "final"),
+            ("tomorrow", "2027-01-01", "2027-01-02T01:00Z", None, None, "scheduled"),
+        ],
+    )
+    conn.commit()
+    conn.close()
+
+    client = TestClient(app)
+    dates = ["2026-12-30", "2026-12-31", "2027-01-01"]
+    today = client.get("/api/slate?season=2027")
+    assert today.status_code == 200
+    assert today.json()["date"] == dates[1]
+    assert today.json()["available_dates"] == dates
+    assert today.json()["games"] == []
+
+    yesterday = client.get(f"/api/slate?season=2027&date={dates[0]}")
+    assert yesterday.status_code == 200
+    assert yesterday.json()["available_dates"] == dates
+    final, = yesterday.json()["games"]
+    assert (final["game_id"], final["status"], final["home_score"], final["away_score"]) == ("yesterday", "final", 118, 104)
+
+    tomorrow = client.get(f"/api/slate?season=2027&date={dates[2]}")
+    assert tomorrow.status_code == 200
+    assert tomorrow.json()["available_dates"] == dates
+    scheduled, = tomorrow.json()["games"]
+    assert (scheduled["game_id"], scheduled["status"]) == ("tomorrow", "scheduled")
 
 
 def test_accented_injury_and_empty_backtest_and_smoy(tmp_path, monkeypatch):

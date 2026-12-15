@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import config, ingest, model, oddsmath
@@ -150,16 +150,10 @@ def _evaluate_game(g: dict, proj: dict | None, odds: dict | None, teams: dict[st
 
 def get_slate(conn: sqlite3.Connection, target_date: str | None = None, season: int | None = None) -> dict:
     s = _active_season(conn, season)
-    today_et = datetime.now(ET).strftime("%Y-%m-%d")
-
-    dates = [
-        r["game_date"] for r in conn.execute(
-            "SELECT DISTINCT game_date FROM games WHERE season = ? ORDER BY game_date", (s,)
-        ).fetchall()
-    ]
+    today_et = datetime.now(ET).date()
+    dates = [(today_et + timedelta(days=offset)).isoformat() for offset in (-1, 0, 1)]
     if target_date is None:
-        upcoming_dates = [d for d in dates if d >= today_et]
-        target_date = upcoming_dates[0] if upcoming_dates else (dates[-1] if dates else today_et)
+        target_date = today_et.isoformat()
 
     teams = {r["abbr"]: dict(r) for r in conn.execute("SELECT * FROM teams").fetchall()}
     tstats = {r["team"]: dict(r) for r in conn.execute("SELECT * FROM team_stats WHERE season = ?", (s,)).fetchall()}
@@ -183,14 +177,11 @@ def get_slate(conn: sqlite3.Connection, target_date: str | None = None, season: 
     ))
 
     last_ref = conn.execute("SELECT value FROM meta WHERE key = 'last_refresh'").fetchone()
-    # Provide a tight window of dates around target_date
-    idx = dates.index(target_date) if target_date in dates else len(dates) - 1
-    window = dates[max(0, idx - 4):min(len(dates), idx + 6)] if dates else [target_date]
 
     return {
         "season": s,
         "date": target_date,
-        "available_dates": window,
+        "available_dates": dates,
         "last_refresh": last_ref["value"] if last_ref else None,
         "refresh_enabled": bool(config.ALLOW_UNAUTH_REFRESH),
         "games": games,
