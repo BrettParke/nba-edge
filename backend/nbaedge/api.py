@@ -118,9 +118,12 @@ if DIST.exists():
     if assets.exists():
         app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
 
+    DIST_ROOT = DIST.resolve()
+
     @app.get("/{full_path:path}")
     def spa_fallback(full_path: str):
-        target = DIST / full_path
-        if full_path and target.is_file():
-            return FileResponse(str(target))
-        return FileResponse(str(DIST / "index.html"))
+        if full_path:
+            target = (DIST_ROOT / full_path).resolve()
+            if target.is_relative_to(DIST_ROOT) and target.is_file():
+                return FileResponse(str(target))
+        return FileResponse(str(DIST_ROOT / "index.html"))
