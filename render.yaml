@@ -4,3 +4,8 @@ services:
     runtime: docker
     plan: free
     healthCheckPath: /api/health
+    envVars:
+      - key: NBA_EDGE_DB_REPO
+        value: BrettParke/nba-edge
+      - key: NBA_EDGE_DB_TOKEN
+        sync: false

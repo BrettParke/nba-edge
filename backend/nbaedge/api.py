@@ -21,7 +21,10 @@ app.add_middleware(
 
 @app.on_event("startup")
 def _startup() -> None:
-    db.bootstrap_from_release()
+    if config.DB_REPO:
+        db.start_remote_sync()
+    else:
+        db.bootstrap_from_release()
     conn = db.connect()
     db.init_db(conn)
     conn.close()
