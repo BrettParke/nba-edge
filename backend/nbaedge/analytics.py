@@ -478,10 +478,11 @@ def get_team_profile(conn: sqlite3.Connection, team_abbr: str, season: int | Non
         o_score = r["away_score"] if is_home else r["home_score"]
         margin = t_score - o_score
         close_home = r["close_spread_home"]
-        close_team = round(close_home if is_home else -close_home, 1) if close_home is not None else None
+        close_team_raw = (close_home if is_home else -close_home) if close_home is not None else None
+        close_team = round(close_team_raw, 1) if close_team_raw is not None else None
         ats_res = None
-        if close_team is not None:
-            cover = margin + close_team
+        if close_team_raw is not None:
+            cover = margin + close_team_raw
             if abs(cover) < 1e-6:
                 ats_res = "P"
                 ats_p += 1
