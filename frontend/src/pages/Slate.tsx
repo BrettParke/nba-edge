@@ -52,6 +52,7 @@ interface SlateResponse {
   date: string;
   available_dates: string[];
   last_refresh: string | null;
+  refresh_enabled?: boolean;
   plays_count: number;
   games: SlateGame[];
 }
@@ -96,13 +97,15 @@ export default function Slate() {
             Model vs FanDuel spreads and moneylines · {data ? `${data.plays_count} flagged plays` : "Loading..."}
           </p>
         </div>
-        <button
-          onClick={onRefresh}
-          disabled={refreshing}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-        >
-          {refreshing ? "Refreshing..." : "Refresh Data"}
-        </button>
+        {data?.refresh_enabled && (
+          <button
+            onClick={onRefresh}
+            disabled={refreshing}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+          >
+            {refreshing ? "Refreshing..." : "Refresh Data"}
+          </button>
+        )}
       </div>
 
       {data && data.available_dates.length > 0 && (
