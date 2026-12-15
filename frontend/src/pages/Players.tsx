@@ -248,6 +248,7 @@ export default function Players() {
                 <span className="text-slate-400">Min MPG</span>
                 <input
                   type="number"
+                  step="any"
                   min={0}
                   max={48}
                   value={minMpg}
