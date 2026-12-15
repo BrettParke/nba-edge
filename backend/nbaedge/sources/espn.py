@@ -140,7 +140,14 @@ def fetch_game_odds(game_id: str) -> list[dict]:
     out: list[dict] = []
     for it in data.get("items") or []:
         prov = ((it.get("provider") or {}).get("name") or "").strip()
-        if not prov or prov.lower() in ("consensus", "teamrankings", "accuscore"):
+        prov_l = prov.lower()
+        if (
+            not prov
+            or prov_l in ("consensus", "teamrankings", "accuscore")
+            or "live" in prov_l
+            or "in-play" in prov_l
+            or "in play" in prov_l
+        ):
             continue
         h = it.get("homeTeamOdds") or {}
         a = it.get("awayTeamOdds") or {}

@@ -273,9 +273,15 @@ def run_walk_forward_backtest(conn: sqlite3.Connection, season: int, min_games: 
     games = [
         dict(r) for r in conn.execute(
             """SELECT g.*,
-                      (SELECT AVG(c.spread_home) FROM closing_odds c WHERE c.game_id = g.game_id AND c.spread_home IS NOT NULL) AS close_spread,
-                      (SELECT AVG(c.ml_home) FROM closing_odds c WHERE c.game_id = g.game_id AND c.ml_home IS NOT NULL) AS close_ml_home,
-                      (SELECT AVG(c.ml_away) FROM closing_odds c WHERE c.game_id = g.game_id AND c.ml_away IS NOT NULL) AS close_ml_away
+                      (SELECT AVG(c.spread_home) FROM closing_odds c
+                        WHERE c.game_id = g.game_id AND c.spread_home IS NOT NULL
+                          AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%') AS close_spread,
+                      (SELECT AVG(c.ml_home) FROM closing_odds c
+                        WHERE c.game_id = g.game_id AND c.ml_home IS NOT NULL
+                          AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%') AS close_ml_home,
+                      (SELECT AVG(c.ml_away) FROM closing_odds c
+                        WHERE c.game_id = g.game_id AND c.ml_away IS NOT NULL
+                          AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%') AS close_ml_away
                FROM games g
                WHERE g.season = ? AND g.status = 'final' AND g.home_score IS NOT NULL
                ORDER BY g.game_date, g.tipoff_utc, g.game_id""",

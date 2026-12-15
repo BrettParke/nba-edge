@@ -49,6 +49,10 @@ def sync_schedule(conn: sqlite3.Connection, season: int, team_ids: list[str]) ->
 
 def sync_closing_odds(conn: sqlite3.Connection, season: int, limit: int = 400) -> int:
     """Fetch ESPN closing odds for completed games that don't have closing_odds yet."""
+    conn.execute(
+        "DELETE FROM closing_odds WHERE LOWER(provider) LIKE '%live%' OR LOWER(provider) LIKE '%in-play%'"
+    )
+    conn.commit()
     missing = [
         r["game_id"] for r in conn.execute(
             """SELECT g.game_id FROM games g
@@ -297,9 +301,15 @@ def log_and_grade_picks(conn: sqlite3.Connection, season: int) -> int:
     # Grade any ungraded picks whose games are now final
     ungraded = conn.execute(
         """SELECT pk.*, g.home_score, g.away_score,
-                  (SELECT AVG(c.spread_home) FROM closing_odds c WHERE c.game_id = pk.game_id AND c.spread_home IS NOT NULL) AS c_sp,
-                  (SELECT AVG(c.ml_home) FROM closing_odds c WHERE c.game_id = pk.game_id AND c.ml_home IS NOT NULL) AS c_mlh,
-                  (SELECT AVG(c.ml_away) FROM closing_odds c WHERE c.game_id = pk.game_id AND c.ml_away IS NOT NULL) AS c_mla
+                  (SELECT AVG(c.spread_home) FROM closing_odds c
+                    WHERE c.game_id = pk.game_id AND c.spread_home IS NOT NULL
+                      AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%') AS c_sp,
+                  (SELECT AVG(c.ml_home) FROM closing_odds c
+                    WHERE c.game_id = pk.game_id AND c.ml_home IS NOT NULL
+                      AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%') AS c_mlh,
+                  (SELECT AVG(c.ml_away) FROM closing_odds c
+                    WHERE c.game_id = pk.game_id AND c.ml_away IS NOT NULL
+                      AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%') AS c_mla
            FROM picks pk JOIN games g ON g.game_id = pk.game_id
            WHERE g.status = 'final' AND pk.result IS NULL"""
     ).fetchall()
