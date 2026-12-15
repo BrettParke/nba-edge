@@ -276,3 +276,29 @@ def test_part2_teams_outlook_rosters_and_worst_players(tmp_path, monkeypatch):
     assert all(p["player_id"] != "deep-bench" for p in wdata["worst_overall"])
     assert wdata["worst_offense"][0]["player_id"] == "bad-regular"
     assert wdata["worst_defense"][0]["player_id"] == "bad-regular"
+
+    # 5. Player Profile (returns percentiles, team info, teammates, injury, upcoming games, 404 on unknown)
+    rp = client.get("/api/players/wemby")
+    assert rp.status_code == 200
+    pdata = rp.json()
+    assert pdata["player"]["player_id"] == "wemby"
+    assert pdata["team"]["abbr"] == "SA"
+    assert pdata["injury"] is None
+    assert len(pdata["teammates"]) == 1
+    assert pdata["teammates"][0]["player_id"] == "sa-role"
+    rp_inj = client.get("/api/players/sa-role")
+    assert rp_inj.status_code == 200
+    assert rp_inj.json()["injury"]["status"] == "Out"
+    assert client.get("/api/players/does-not-exist").status_code == 404
+
+    # 6. Team Profile (supports BRef alias SAS -> SA, Four Factors, roster, injuries, recent/upcoming games, 404)
+    rtp = client.get("/api/teams/SAS")
+    assert rtp.status_code == 200
+    tpdata = rtp.json()
+    assert tpdata["team"]["abbr"] == "SA"
+    assert tpdata["team"]["power_rank"] == 1
+    assert len(tpdata["roster"]) == 2
+    assert len(tpdata["injuries"]) == 1
+    assert tpdata["injuries"][0]["player_id"] == "sa-role"
+    assert len(tpdata["recent_games"]) == 2
+    assert client.get("/api/teams/NOPE").status_code == 404

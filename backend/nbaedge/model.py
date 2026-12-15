@@ -168,6 +168,7 @@ def team_injury_impact(
         if is_out:
             total += pts
         items.append({
+            "player_id": p["player_id"] if p else None,
             "player_name": inj["player_name"],
             "position": inj["position"] or (p["pos"] if p else ""),
             "status": inj["status"],

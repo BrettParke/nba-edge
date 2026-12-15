@@ -237,10 +237,23 @@ def get_game_detail(conn: sqlite3.Connection, game_id: str) -> dict | None:
             ).fetchall()
         ]
 
+    def _attach_player_ids(team: str, injs: list[dict]) -> list[dict]:
+        if not injs or all(x.get("player_id") for x in injs):
+            return injs
+        rows = conn.execute(
+            "SELECT player_id, name FROM player_stats WHERE season = ? AND team = ?",
+            (s, team),
+        ).fetchall()
+        by_name = {model._norm_name(r["name"]): r["player_id"] for r in rows}
+        return [
+            {**x, "player_id": x.get("player_id") or by_name.get(model._norm_name(x.get("player_name", "")))}
+            for x in injs
+        ]
+
     base["home_stats"] = tstats.get(g["home_team"])
     base["away_stats"] = tstats.get(g["away_team"])
-    base["home_injuries"] = details.get("home_injuries", [])
-    base["away_injuries"] = details.get("away_injuries", [])
+    base["home_injuries"] = _attach_player_ids(g["home_team"], details.get("home_injuries", []))
+    base["away_injuries"] = _attach_player_ids(g["away_team"], details.get("away_injuries", []))
     base["home_top_players"] = _top_players(g["home_team"])
     base["away_top_players"] = _top_players(g["away_team"])
     base["line_history"] = snaps
@@ -287,22 +300,64 @@ def get_players(
     return {"season": s, "count": len(rows), "players": rows}
 
 
+def _load_player(conn: sqlite3.Connection, season: int, player_id: str) -> dict | None:
+    r = conn.execute(
+        "SELECT * FROM player_stats WHERE season = ? AND player_id = ?", (season, player_id)
+    ).fetchone()
+    if not r:
+        return None
+    d = dict(r)
+    d["percentiles"] = json.loads(d.pop("pct_json") or "{}")
+    d["strengths"] = json.loads(d.pop("strengths_json") or "[]")
+    d["weaknesses"] = json.loads(d.pop("weaknesses_json") or "[]")
+    return d
+
+
+def _team_upcoming_games(
+    conn: sqlite3.Connection,
+    season: int,
+    team: str,
+    teams: dict[str, dict],
+    limit: int = 8,
+) -> list[dict]:
+    rows = conn.execute(
+        """SELECT g.*, p.proj_spread_home, p.model_ml_home, p.model_ml_away
+           FROM games g
+           LEFT JOIN projections p ON p.game_id = g.game_id
+           WHERE g.season = ? AND g.status != 'final'
+             AND (g.home_team = ? OR g.away_team = ?)
+           ORDER BY g.game_date ASC, g.tipoff_utc ASC
+           LIMIT ?""",
+        (season, team, team, limit),
+    ).fetchall()
+    out: list[dict] = []
+    for r in rows:
+        is_home = r["home_team"] == team
+        opp = r["away_team"] if is_home else r["home_team"]
+        opp_info = teams.get(opp, {"abbr": opp, "name": opp})
+        odds = _latest_odds(conn, r["game_id"])
+        proj_sp = r["proj_spread_home"]
+        fd_sp = odds.get("spread_home") if odds else None
+        out.append({
+            "game_id": r["game_id"],
+            "game_date": r["game_date"],
+            "tipoff_utc": r["tipoff_utc"],
+            "status": r["status"],
+            "is_home": is_home,
+            "opponent": opp,
+            "opponent_name": opp_info.get("name", opp),
+            "opponent_logo": opp_info.get("logo"),
+            "proj_spread_team": round(proj_sp if is_home else -proj_sp, 1) if proj_sp is not None else None,
+            "fd_spread_team": round(fd_sp if is_home else -fd_sp, 1) if fd_sp is not None else None,
+            "model_ml_team": (r["model_ml_home"] if is_home else r["model_ml_away"]),
+            "fd_ml_team": (odds.get("ml_home") if is_home else odds.get("ml_away")) if odds else None,
+        })
+    return out
+
+
 def compare_players(conn: sqlite3.Connection, player_a: str, player_b: str, season: int | None = None) -> dict | None:
     s = _active_season(conn, season)
-
-    def _load(pid: str) -> dict | None:
-        r = conn.execute(
-            "SELECT * FROM player_stats WHERE season = ? AND player_id = ?", (s, pid)
-        ).fetchone()
-        if not r:
-            return None
-        d = dict(r)
-        d["percentiles"] = json.loads(d.pop("pct_json") or "{}")
-        d["strengths"] = json.loads(d.pop("strengths_json") or "[]")
-        d["weaknesses"] = json.loads(d.pop("weaknesses_json") or "[]")
-        return d
-
-    a, b = _load(player_a), _load(player_b)
+    a, b = _load_player(conn, s, player_a), _load_player(conn, s, player_b)
     if not a or not b:
         return None
     diff = round((a["best_player_score"] or 0) - (b["best_player_score"] or 0), 1)
@@ -313,6 +368,154 @@ def compare_players(conn: sqlite3.Connection, player_a: str, player_b: str, seas
         "player_b": b,
         "winner": winner,
         "score_diff": abs(diff),
+    }
+
+
+def get_player_profile(conn: sqlite3.Connection, player_id: str, season: int | None = None) -> dict | None:
+    s = _active_season(conn, season)
+    player = _load_player(conn, s, player_id)
+    if not player:
+        return None
+
+    team_abbr = player["team"]
+    teams = {r["abbr"]: dict(r) for r in conn.execute("SELECT * FROM teams").fetchall()}
+    t_row = conn.execute(
+        """SELECT ts.*, t.abbr, t.name, t.conference, t.division, t.logo
+           FROM teams t
+           LEFT JOIN team_stats ts ON ts.team = t.abbr AND ts.season = ?
+           WHERE t.abbr = ?""",
+        (s, team_abbr),
+    ).fetchone()
+    team_info = dict(t_row) if t_row else {"abbr": team_abbr, "team": team_abbr, "name": team_abbr}
+
+    _, team_injs = model.team_injury_impact(conn, s, team_abbr)
+    norm_target = model._norm_name(player["name"])
+    injury = next(
+        (x for x in team_injs if x.get("player_id") == player_id or model._norm_name(x.get("player_name", "")) == norm_target),
+        None,
+    )
+
+    teammates = [
+        dict(r) for r in conn.execute(
+            """SELECT player_id, name, pos, mpg, pts, trb, ast, best_player_score, tier
+               FROM player_stats
+               WHERE season = ? AND team = ? AND player_id != ?
+               ORDER BY best_player_score DESC NULLS LAST
+               LIMIT 6""",
+            (s, team_abbr, player_id),
+        ).fetchall()
+    ]
+
+    def _award_rank(col: str, extra_where: str) -> int | None:
+        ids = [
+            r["player_id"] for r in conn.execute(
+                f"SELECT player_id FROM player_stats WHERE season = ? AND {extra_where} ORDER BY {col} DESC LIMIT 15",
+                (s,),
+            ).fetchall()
+        ]
+        return ids.index(player_id) + 1 if player_id in ids else None
+
+    award_ranks = {
+        "mvp": _award_rank("mvp_score", "qualified = 1"),
+        "dpoy": _award_rank("dpoy_score", "qualified = 1"),
+        "smoy": _award_rank("smoy_score", "smoy_score > 0"),
+    }
+
+    return {
+        "season": s,
+        "player": player,
+        "team": team_info,
+        "injury": injury,
+        "teammates": teammates,
+        "upcoming_games": _team_upcoming_games(conn, s, team_abbr, teams, limit=5),
+        "award_ranks": award_ranks,
+    }
+
+
+def get_team_profile(conn: sqlite3.Connection, team_abbr: str, season: int | None = None) -> dict | None:
+    s = _active_season(conn, season)
+    base = get_team_roster(conn, team_abbr, season=s)
+    if not base:
+        return None
+
+    abbr = base["team"]["abbr"]
+    teams = {r["abbr"]: dict(r) for r in conn.execute("SELECT * FROM teams").fetchall()}
+    ts_row = conn.execute(
+        "SELECT * FROM team_stats WHERE season = ? AND team = ?", (s, abbr)
+    ).fetchone()
+    if ts_row:
+        ts_dict = dict(ts_row)
+        for k in (
+            "pace", "efg_pct", "tov_pct", "orb_pct", "ft_fga",
+            "opp_efg_pct", "opp_tov_pct", "drb_pct", "opp_ft_fga",
+        ):
+            base["team"][k] = ts_dict.get(k)
+
+    _, injuries = model.team_injury_impact(conn, s, abbr)
+
+    final_rows = conn.execute(
+        """SELECT g.*,
+                  (SELECT AVG(co.spread_home) FROM closing_odds co
+                   WHERE co.game_id = g.game_id
+                     AND LOWER(co.provider) NOT LIKE '%live%'
+                     AND LOWER(co.provider) NOT LIKE '%in-play%'
+                     AND LOWER(co.provider) NOT LIKE '%in play%') AS close_spread_home
+           FROM games g
+           WHERE g.season = ? AND g.status = 'final'
+             AND g.home_score IS NOT NULL AND g.away_score IS NOT NULL
+             AND (g.home_team = ? OR g.away_team = ?)
+           ORDER BY g.game_date DESC, g.tipoff_utc DESC""",
+        (s, abbr, abbr),
+    ).fetchall()
+
+    ats_w = ats_l = ats_p = 0
+    recent_games: list[dict] = []
+    for idx, r in enumerate(final_rows):
+        is_home = r["home_team"] == abbr
+        opp = r["away_team"] if is_home else r["home_team"]
+        opp_info = teams.get(opp, {"abbr": opp, "name": opp})
+        t_score = r["home_score"] if is_home else r["away_score"]
+        o_score = r["away_score"] if is_home else r["home_score"]
+        margin = t_score - o_score
+        close_home = r["close_spread_home"]
+        close_team = round(close_home if is_home else -close_home, 1) if close_home is not None else None
+        ats_res = None
+        if close_team is not None:
+            cover = margin + close_team
+            if abs(cover) < 1e-6:
+                ats_res = "P"
+                ats_p += 1
+            elif cover > 0:
+                ats_res = "W"
+                ats_w += 1
+            else:
+                ats_res = "L"
+                ats_l += 1
+        if idx < 10:
+            recent_games.append({
+                "game_id": r["game_id"],
+                "game_date": r["game_date"],
+                "is_home": is_home,
+                "opponent": opp,
+                "opponent_name": opp_info.get("name", opp),
+                "opponent_logo": opp_info.get("logo"),
+                "team_score": t_score,
+                "opp_score": o_score,
+                "margin": margin,
+                "result": "W" if margin > 0 else "L",
+                "close_spread_team": close_team,
+                "ats_result": ats_res,
+            })
+
+    return {
+        "season": s,
+        "team": base["team"],
+        "teams": base["teams"],
+        "ats_record": {"wins": ats_w, "losses": ats_l, "pushes": ats_p},
+        "roster": base["roster"],
+        "injuries": injuries,
+        "upcoming_games": _team_upcoming_games(conn, s, abbr, teams, limit=8),
+        "recent_games": recent_games,
     }
 
 

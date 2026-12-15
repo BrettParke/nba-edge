@@ -5,6 +5,7 @@ import { fmtMl, fmtNum, fmtPct, fmtSpread, scoreColor } from "../fmt";
 import { Badge, Card, StatTile } from "../ui";
 
 interface InjuryItem {
+  player_id?: string | null;
   player_name: string;
   position: string;
   status: string;
@@ -113,11 +114,15 @@ export default function Game() {
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          {data.away.logo && <img src={data.away.logo} alt={data.away.abbr} className="h-9 w-9" />}
-          <span className="text-xl font-bold text-white">{data.away.name}</span>
+          <Link to={`/teams/${data.away.abbr}`} className="flex items-center gap-2 hover:text-emerald-300">
+            {data.away.logo && <img src={data.away.logo} alt={data.away.abbr} className="h-9 w-9" />}
+            <span className="text-xl font-bold text-white hover:text-emerald-300">{data.away.name}</span>
+          </Link>
           <span className="text-slate-500">@</span>
-          {data.home.logo && <img src={data.home.logo} alt={data.home.abbr} className="h-9 w-9" />}
-          <span className="text-xl font-bold text-white">{data.home.name}</span>
+          <Link to={`/teams/${data.home.abbr}`} className="flex items-center gap-2 hover:text-emerald-300">
+            {data.home.logo && <img src={data.home.logo} alt={data.home.abbr} className="h-9 w-9" />}
+            <span className="text-xl font-bold text-white hover:text-emerald-300">{data.home.name}</span>
+          </Link>
         </div>
         <div className="flex gap-2">
           {data.edges.spread_play && (
@@ -155,8 +160,12 @@ export default function Game() {
             <thead>
               <tr className="border-b border-slate-800 text-xs text-slate-400">
                 <th className="py-1.5 text-left">Metric</th>
-                <th className="py-1.5 text-right">{data.away.abbr}</th>
-                <th className="py-1.5 text-right">{data.home.abbr}</th>
+                <th className="py-1.5 text-right">
+                  <Link to={`/teams/${data.away.abbr}`} className="hover:text-emerald-300">{data.away.abbr}</Link>
+                </th>
+                <th className="py-1.5 text-right">
+                  <Link to={`/teams/${data.home.abbr}`} className="hover:text-emerald-300">{data.home.abbr}</Link>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -183,8 +192,19 @@ export default function Game() {
                 >
                   <div>
                     <div className="flex items-center gap-1.5 font-medium text-white">
-                      <span className="text-slate-400">{inj.team}</span>
-                      <span>{inj.player_name}</span>
+                      <Link to={`/teams/${inj.team}`} className="text-slate-400 hover:text-emerald-300">
+                        {inj.team}
+                      </Link>
+                      {inj.player_id ? (
+                        <Link
+                          to={`/players/${encodeURIComponent(inj.player_id)}`}
+                          className="hover:text-emerald-300"
+                        >
+                          {inj.player_name}
+                        </Link>
+                      ) : (
+                        <span>{inj.player_name}</span>
+                      )}
                       <Badge tone={inj.status.toLowerCase() === "out" ? "rose" : "amber"}>
                         {inj.status}
                       </Badge>

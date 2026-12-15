@@ -112,7 +112,7 @@ export default function Teams() {
                   <td className="py-1.5 pr-2 font-mono text-slate-500">{t.power_rank ?? idx + 1}</td>
                   <td className="py-1.5 pr-3">
                     <Link
-                      to={`/rosters?team=${t.team}`}
+                      to={`/teams/${t.team}`}
                       className="flex items-center gap-2 font-medium text-white hover:text-emerald-300"
                     >
                       {t.logo && <img src={t.logo} alt={t.team} className="h-5 w-5 object-contain" />}
@@ -163,7 +163,7 @@ export default function Teams() {
             {(data.best_offense || []).map((t) => (
               <Link
                 key={t.team}
-                to={`/rosters?team=${t.team}`}
+                to={`/teams/${t.team}`}
                 className="flex items-center justify-between rounded bg-slate-950/60 px-2.5 py-1.5 hover:bg-slate-800/60"
               >
                 <div className="flex items-center gap-2">
@@ -185,7 +185,7 @@ export default function Teams() {
             {(data.best_defense || []).map((t) => (
               <Link
                 key={t.team}
-                to={`/rosters?team=${t.team}`}
+                to={`/teams/${t.team}`}
                 className="flex items-center justify-between rounded bg-slate-950/60 px-2.5 py-1.5 hover:bg-slate-800/60"
               >
                 <div className="flex items-center gap-2">
@@ -215,8 +215,15 @@ export default function Teams() {
                 <div key={p.player_id} className="flex items-center justify-between rounded bg-slate-950/60 px-2.5 py-1.5">
                   <div>
                     <span className="mr-2 font-mono text-slate-500">{idx + 1}</span>
-                    <span className="font-medium text-white">{p.name}</span>
-                    <span className="ml-1.5 text-slate-400">{p.team}</span>
+                    <Link
+                      to={`/players/${encodeURIComponent(p.player_id)}`}
+                      className="font-medium text-white hover:text-emerald-300"
+                    >
+                      {p.name}
+                    </Link>
+                    <Link to={`/teams/${p.team}`} className="ml-1.5 text-slate-400 hover:text-emerald-300">
+                      {p.team}
+                    </Link>
                   </div>
                   <span className="font-mono font-semibold text-emerald-400">{fmtNum(p[board.key])}</span>
                 </div>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { fetchJson, postRefresh } from "../api";
 import { fmtMl, fmtPct, fmtSpread, fmtTime } from "../fmt";
 import { Badge, Card } from "../ui";
@@ -58,6 +58,7 @@ interface SlateResponse {
 }
 
 export default function Slate() {
+  const navigate = useNavigate();
   const [date, setDate] = useState<string>("");
   const [data, setData] = useState<SlateResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -139,7 +140,11 @@ export default function Slate() {
           const sp = g.edges.spread_play;
           const ml = g.edges.ml_play;
           return (
-            <Link key={g.game_id} to={`/game/${g.game_id}`} className="block">
+            <div
+              key={g.game_id}
+              onClick={() => navigate(`/game/${g.game_id}`)}
+              className="block cursor-pointer"
+            >
               <Card className="h-full transition hover:border-slate-600">
                 <div className="mb-3 flex items-center justify-between text-xs text-slate-400">
                   <span>
@@ -196,16 +201,22 @@ export default function Slate() {
                         className="grid grid-cols-12 items-center gap-2 rounded-lg bg-slate-950/60 px-3 py-2 text-sm"
                       >
                         <div className="col-span-5 flex items-center gap-2">
-                          {t.logo && <img src={t.logo} alt={t.abbr} className="h-6 w-6 object-contain" />}
-                          <div>
-                            <div className="flex items-center gap-1.5 font-semibold text-white">
-                              <span>{t.abbr}</span>
-                              {t.b2b && <Badge tone="amber">B2B</Badge>}
+                          <Link
+                            to={`/teams/${t.abbr}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center gap-2 hover:text-emerald-300"
+                          >
+                            {t.logo && <img src={t.logo} alt={t.abbr} className="h-6 w-6 object-contain" />}
+                            <div>
+                              <div className="flex items-center gap-1.5 font-semibold text-white hover:text-emerald-300">
+                                <span>{t.abbr}</span>
+                                {t.b2b && <Badge tone="amber">B2B</Badge>}
+                              </div>
+                              <div className="text-xs text-slate-400">
+                                {t.record}{t.power_score != null ? ` · Pwr ${t.power_score.toFixed(1)}` : ""}
+                              </div>
                             </div>
-                            <div className="text-xs text-slate-400">
-                              {t.record}{t.power_score != null ? ` · Pwr ${t.power_score.toFixed(1)}` : ""}
-                            </div>
-                          </div>
+                          </Link>
                         </div>
 
                         <div className="col-span-3 text-right">
@@ -235,7 +246,7 @@ export default function Slate() {
                   })}
                 </div>
               </Card>
-            </Link>
+            </div>
           );
         })}
       </div>

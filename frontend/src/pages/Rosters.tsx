@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { fetchJson } from "../api";
 import { fmtNum, scoreColor } from "../fmt";
 import { Badge, Card, StatTile } from "../ui";
@@ -134,7 +134,9 @@ export default function Rosters() {
             {t.logo && <img src={t.logo} alt={t.abbr} className="h-12 w-12 object-contain" />}
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-xl font-bold text-white">{t.name}</h2>
+                <Link to={`/teams/${t.abbr}`} className="text-xl font-bold text-white hover:text-emerald-300">
+                  {t.name}
+                </Link>
                 {t.outlook && <Badge tone={outlookTone(t.outlook)}>{t.outlook}</Badge>}
               </div>
               <div className="text-xs text-slate-400">
@@ -212,7 +214,12 @@ export default function Rosters() {
                   <td className="py-1.5 pr-2 font-mono text-slate-400">{p.league_rank ?? "—"}</td>
                   <td className="py-1.5 pr-3">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-white">{p.name}</span>
+                      <Link
+                        to={`/players/${encodeURIComponent(p.player_id)}`}
+                        className="font-medium text-white hover:text-emerald-300"
+                      >
+                        {p.name}
+                      </Link>
                       {p.injury_status && (
                         <Badge tone={injuryTone(p.injury_status)}>{p.injury_status}</Badge>
                       )}

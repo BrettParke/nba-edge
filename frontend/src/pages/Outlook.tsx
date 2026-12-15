@@ -75,7 +75,7 @@ function ConferenceTable({ title, rows }: { title: string; rows: OutlookTeam[] }
                   <td className="py-1.5 pr-2 font-mono text-slate-400">{t.seed}</td>
                   <td className="py-1.5 pr-3">
                     <Link
-                      to={`/rosters?team=${t.team}`}
+                      to={`/teams/${t.team}`}
                       className="flex items-center gap-2 font-medium text-white hover:text-emerald-300"
                     >
                       {t.logo && <img src={t.logo} alt={t.team} className="h-5 w-5 object-contain" />}
