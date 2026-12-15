@@ -123,3 +123,39 @@ def test_end_to_end_db_and_api(tmp_path, monkeypatch):
     r2 = client.get("/api/players/compare?a=victor-wembanyama&b=donovan-mitchell")
     assert r2.status_code == 200
     assert r2.json()["winner"] == "Victor Wembanyama"
+
+    # Refresh fails closed when no token or opt-in is configured
+    r3 = client.post("/api/refresh")
+    assert r3.status_code == 403
+
+
+def test_accented_injury_and_empty_backtest_and_smoy(tmp_path, monkeypatch):
+    db_file = tmp_path / "edge.sqlite"
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    conn = db.connect(db_file)
+    db.init_db(conn)
+
+    # Empty backtest includes recent_plays list
+    bt = model.run_walk_forward_backtest(conn, 2027)
+    assert bt["recent_plays"] == []
+
+    # Accented Proof Sports player matched by ASCII ESPN injury name
+    conn.execute(
+        """INSERT INTO player_stats(season, player_id, name, team, pos, games, games_started, mpg, mp, pts, trb, ast, stl, blk, ts_pct, per, bpm, vorp,
+                                    offense_score, defense_score, two_way_score, best_player_score, tier, qualified)
+           VALUES (2027,'luka-doncic','Luka Dončić','LAL','PG',24,NULL,36.0,864,33.0,9.0,9.0,1.5,0.5,0.62,31.0,10.5,2.8,95.0,60.0,82.0,96.0,'MVP Tier',1)"""
+    )
+    conn.execute(
+        "INSERT INTO injuries(team, player_name, position, status, comment, updated_at) VALUES ('LAL','Luka Doncic','PG','Out','Knee','2026-12-15T00:00:00Z')"
+    )
+    conn.commit()
+
+    pts, items = model.team_injury_impact(conn, 2027, "LAL")
+    assert pts > 3.0
+    assert items[0]["moves_line"] is True
+
+    # Unknown games_started (NULL) must not qualify for Sixth Man
+    ratings.compute_player_scores(conn, 2027, preserve_existing=True)
+    smoy = conn.execute("SELECT smoy_score FROM player_stats WHERE player_id='luka-doncic'").fetchone()["smoy_score"]
+    assert smoy == 0.0
+    conn.close()
