@@ -32,6 +32,11 @@ def _startup() -> None:
 
 @app.get("/api/health")
 def health() -> dict:
+    if config.DB_REPO and not db.is_remote_synced():
+        raise HTTPException(
+            status_code=503,
+            detail="Database has not synced from remote release yet",
+        )
     return {"ok": True}
 
 

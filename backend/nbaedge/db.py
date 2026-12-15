@@ -14,6 +14,11 @@ from . import config
 log = logging.getLogger("nbaedge")
 RELEASE_TAG, RELEASE_ASSET = "data", "nba_edge.sqlite"
 SYNC_SECONDS = 30 * 60
+_remote_synced = False
+
+
+def is_remote_synced() -> bool:
+    return _remote_synced
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS teams (
@@ -264,8 +269,10 @@ def sync_remote_db(download=None) -> bool:
         log.warning("database sync failed: %s", e)
         dest.unlink(missing_ok=True)
         return False
+    global _remote_synced
     config.DB_PATH = dest
     os.environ["NBA_EDGE_DB"] = str(dest)
+    _remote_synced = True
     for old in folder.iterdir():
         if not old.name.startswith(dest.name):
             old.unlink(missing_ok=True)
