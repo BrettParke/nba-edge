@@ -126,7 +126,7 @@ function WorstBoard({
 export default function Players() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get("tab") === "worst" ? "worst" : "rankings";
-
+  const [allPlayers, setAllPlayers] = useState<PlayerRow[]>([]);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [q, setQ] = useState("");
   const [pos, setPos] = useState("ALL");
@@ -141,15 +141,21 @@ export default function Players() {
   const [worst, setWorst] = useState<WorstPlayersResponse | null>(null);
 
   useEffect(() => {
+    fetchJson<{ players: PlayerRow[] }>("/api/players?sort=best_player_score&qualified=false").then((res) => {
+      setAllPlayers(res.players);
+      if (res.players.length >= 2) {
+        setCompA((prev) => prev || res.players[0].player_id);
+        setCompB((prev) => prev || res.players[1].player_id);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     const params = new URLSearchParams({ sort, qualified: String(qualified) });
     if (pos !== "ALL") params.set("pos", pos);
     if (q.trim()) params.set("q", q.trim());
     fetchJson<{ players: PlayerRow[] }>(`/api/players?${params.toString()}`).then((res) => {
       setPlayers(res.players);
-      if (!compA && res.players.length >= 2) {
-        setCompA(res.players[0].player_id);
-        setCompB(res.players[1].player_id);
-      }
     });
   }, [q, pos, qualified, sort]);
 
@@ -295,7 +301,7 @@ export default function Players() {
                   onChange={(e) => setCompA(e.target.value)}
                   className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
                 >
-                  {players.slice(0, 200).map((p) => (
+                  {allPlayers.map((p) => (
                     <option key={p.player_id} value={p.player_id}>
                       #{p.overall_rank} {p.name} ({p.team} · {p.pos})
                     </option>
@@ -306,7 +312,7 @@ export default function Players() {
                   onChange={(e) => setCompB(e.target.value)}
                   className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
                 >
-                  {players.slice(0, 200).map((p) => (
+                  {allPlayers.map((p) => (
                     <option key={p.player_id} value={p.player_id}>
                       #{p.overall_rank} {p.name} ({p.team} · {p.pos})
                     </option>
@@ -349,13 +355,45 @@ export default function Players() {
                     const pb = comparison.player_b.percentiles[cat] ?? 50;
                     return (
                       <div key={cat} className="grid grid-cols-12 items-center gap-2">
-                        <span className="col-span-2 text-right font-mono text-slate-300">{pa}</span>
-                        <span className="col-span-8 text-center text-slate-400">{cat}</span>
-                        <span className="col-span-2 font-mono text-slate-300">{pb}</span>
+                        <span className="col-span-1 text-right font-mono text-slate-300">{pa}</span>
+                        <div className="col-span-3 flex h-2 justify-end overflow-hidden rounded bg-slate-800">
+                          <div
+                            className={`h-full ${pa >= pb ? "bg-emerald-500" : "bg-slate-500"}`}
+                            style={{ width: `${Math.max(0, Math.min(100, pa))}%` }}
+                          />
+                        </div>
+                        <span className="col-span-4 truncate text-center text-slate-400">{cat}</span>
+                        <div className="col-span-3 h-2 overflow-hidden rounded bg-slate-800">
+                          <div
+                            className={`h-full ${pb >= pa ? "bg-blue-500" : "bg-slate-500"}`}
+                            style={{ width: `${Math.max(0, Math.min(100, pb))}%` }}
+                          />
+                        </div>
+                        <span className="col-span-1 font-mono text-slate-300">{pb}</span>
                       </div>
                     );
                   })}
                 </div>
+              </div>
+
+              <div className="mt-4 grid gap-3 border-t border-slate-800 pt-3 text-xs sm:grid-cols-2">
+                {[comparison.player_a, comparison.player_b].map((pl) => (
+                  <div key={pl.player_id} className="space-y-1.5 rounded-lg bg-slate-950/60 p-3">
+                    <div className="font-semibold text-white">{pl.name}</div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="text-slate-400">Strengths:</span>
+                      {pl.strengths.map((s) => (
+                        <Badge key={s} tone="emerald">{s}</Badge>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="text-slate-400">Weaknesses:</span>
+                      {pl.weaknesses.map((w) => (
+                        <Badge key={w} tone="rose">{w}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </Card>
           )}
@@ -408,6 +446,7 @@ export default function Players() {
                     <th className="py-2 pr-2 text-right">TRB</th>
                     <th className="py-2 pr-2 text-right">AST</th>
                     <th className="py-2 pr-2 text-right">BPM</th>
+                    <th className="py-2 pr-2 text-right">VORP</th>
                     <th className="py-2 pr-2 text-right">Off</th>
                     <th className="py-2 pr-2 text-right">Def</th>
                     <th className="py-2 pr-2 text-right">2-Way</th>
@@ -427,6 +466,7 @@ export default function Players() {
                       <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.trb)}</td>
                       <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.ast)}</td>
                       <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.bpm)}</td>
+                      <td className="py-1.5 pr-2 text-right font-mono">{fmtNum(p.vorp)}</td>
                       <td className="py-1.5 pr-2 text-right">
                         <span className={`rounded px-1.5 py-0.5 font-mono ${scoreColor(p.offense_score)}`}>
                           {fmtNum(p.offense_score)}

@@ -192,6 +192,7 @@ def get_slate(conn: sqlite3.Connection, target_date: str | None = None, season: 
         "date": target_date,
         "available_dates": window,
         "last_refresh": last_ref["value"] if last_ref else None,
+        "refresh_enabled": bool(config.ALLOW_UNAUTH_REFRESH),
         "games": games,
         "plays_count": sum(1 for g in games if g["edges"]["spread_play"] or g["edges"]["ml_play"]),
     }

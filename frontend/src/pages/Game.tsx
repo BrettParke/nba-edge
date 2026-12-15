@@ -96,6 +96,7 @@ export default function Game() {
     ["eFG%", "efg_pct", 3],
     ["TOV%", "tov_pct", 1],
     ["ORB%", "orb_pct", 1],
+    ["FT/FGA", "ft_fga", 3],
     ["Opp eFG%", "opp_efg_pct", 3],
   ];
 

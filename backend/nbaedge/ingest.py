@@ -49,10 +49,26 @@ def sync_schedule(conn: sqlite3.Connection, season: int, team_ids: list[str]) ->
 
 def sync_closing_odds(conn: sqlite3.Connection, season: int, limit: int = 400) -> int:
     """Fetch ESPN closing odds for completed games that don't have closing_odds yet."""
-    conn.execute(
-        "DELETE FROM closing_odds WHERE LOWER(provider) LIKE '%live%' OR LOWER(provider) LIKE '%in-play%'"
-    )
-    conn.commit()
+    bad_gids = [
+        r["game_id"] for r in conn.execute(
+            """SELECT DISTINCT game_id FROM closing_odds
+               WHERE LOWER(provider) LIKE '%live%'
+                  OR LOWER(provider) LIKE '%in-play%'
+                  OR LOWER(provider) LIKE '%in play%'"""
+        ).fetchall()
+    ]
+    if bad_gids:
+        conn.execute(
+            """DELETE FROM closing_odds
+               WHERE LOWER(provider) LIKE '%live%'
+                  OR LOWER(provider) LIKE '%in-play%'
+                  OR LOWER(provider) LIKE '%in play%'"""
+        )
+        conn.executemany(
+            "UPDATE picks SET close_line = NULL, close_price = NULL, clv = NULL WHERE game_id = ?",
+            [(gid,) for gid in bad_gids],
+        )
+        conn.commit()
     missing = [
         r["game_id"] for r in conn.execute(
             """SELECT g.game_id FROM games g
@@ -173,6 +189,8 @@ def sync_bref(conn: sqlite3.Connection, season: int) -> tuple[int, int]:
 
     # Fallback to Basketball-Reference players if Proof Sports is unavailable
     p_rows = bref.fetch_player_stats(season)
+    if p_rows:
+        conn.execute("DELETE FROM player_stats WHERE season = ?", (season,))
     for p in p_rows:
         conn.execute(
             """INSERT OR REPLACE INTO player_stats(
@@ -265,17 +283,21 @@ def sync_fanduel_odds(conn: sqlite3.Connection, season: int) -> int:
 
 def log_and_grade_picks(conn: sqlite3.Connection, season: int) -> int:
     """Log qualifying ML & spread plays for CLV tracking and grade finished picks."""
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    fresh_cutoff = (now - timedelta(minutes=30)).isoformat()
     rows = conn.execute(
         """SELECT p.*, g.status, g.home_score, g.away_score,
                   o.spread_home, o.spread_home_price, o.spread_away_price, o.ml_home, o.ml_away
            FROM projections p
            JOIN games g ON g.game_id = p.game_id
            LEFT JOIN odds_snapshots o ON o.id = (
-               SELECT id FROM odds_snapshots WHERE game_id = p.game_id ORDER BY captured_at DESC LIMIT 1
+               SELECT id FROM odds_snapshots
+               WHERE game_id = p.game_id AND captured_at >= ?
+               ORDER BY captured_at DESC LIMIT 1
            )
            WHERE p.season = ? AND g.status = 'scheduled'""",
-        (season,),
+        (fresh_cutoff, season),
     ).fetchall()
 
     logged = 0
@@ -320,13 +342,13 @@ def log_and_grade_picks(conn: sqlite3.Connection, season: int) -> int:
         """SELECT pk.*, g.home_score, g.away_score,
                   (SELECT AVG(c.spread_home) FROM closing_odds c
                     WHERE c.game_id = pk.game_id AND c.spread_home IS NOT NULL
-                      AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%') AS c_sp,
+                      AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%' AND LOWER(c.provider) NOT LIKE '%in play%') AS c_sp,
                   (SELECT AVG(c.ml_home) FROM closing_odds c
                     WHERE c.game_id = pk.game_id AND c.ml_home IS NOT NULL
-                      AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%') AS c_mlh,
+                      AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%' AND LOWER(c.provider) NOT LIKE '%in play%') AS c_mlh,
                   (SELECT AVG(c.ml_away) FROM closing_odds c
                     WHERE c.game_id = pk.game_id AND c.ml_away IS NOT NULL
-                      AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%') AS c_mla
+                      AND LOWER(c.provider) NOT LIKE '%live%' AND LOWER(c.provider) NOT LIKE '%in-play%' AND LOWER(c.provider) NOT LIKE '%in play%') AS c_mla
            FROM picks pk JOIN games g ON g.game_id = pk.game_id
            WHERE g.status = 'final' AND (pk.result IS NULL OR pk.clv IS NULL)"""
     ).fetchall()
