@@ -57,9 +57,10 @@ interface SlateResponse {
   games: SlateGame[];
 }
 
+const slateDayLabels = ["Yesterday", "Today", "Tomorrow"];
+
 export default function Slate() {
   const navigate = useNavigate();
-  const [date, setDate] = useState<string>("");
   const [data, setData] = useState<SlateResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -68,10 +69,7 @@ export default function Slate() {
     setLoading(true);
     const qs = d ? `?date=${encodeURIComponent(d)}` : "";
     fetchJson<SlateResponse>(`/api/slate${qs}`)
-      .then((res) => {
-        setData(res);
-        setDate(res.date);
-      })
+      .then(setData)
       .finally(() => setLoading(false));
   };
 
@@ -83,7 +81,7 @@ export default function Slate() {
     setRefreshing(true);
     try {
       await postRefresh();
-      load(date);
+      load(data?.date);
     } finally {
       setRefreshing(false);
     }
@@ -101,7 +99,7 @@ export default function Slate() {
         {data?.refresh_enabled && (
           <button
             onClick={onRefresh}
-            disabled={refreshing}
+            disabled={refreshing || loading}
             className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
           >
             {refreshing ? "Refreshing..." : "Refresh Data"}
@@ -109,19 +107,21 @@ export default function Slate() {
         )}
       </div>
 
-      {data && data.available_dates.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {data.available_dates.map((d) => (
+      {data && (
+        <div role="group" aria-label="Slate date" className="flex flex-wrap gap-1.5">
+          {data.available_dates.map((d, i) => (
             <button
               key={d}
               onClick={() => load(d)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              aria-pressed={d === data.date}
+              disabled={loading || refreshing}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
                 d === data.date
                   ? "bg-emerald-500 text-slate-950"
                   : "border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700"
               }`}
             >
-              {d}
+              {slateDayLabels[i]} <span className="font-normal">· {d}</span>
             </button>
           ))}
         </div>
