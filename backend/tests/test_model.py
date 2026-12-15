@@ -173,6 +173,44 @@ def test_slate_relative_dates_in_eastern_time(tmp_path, monkeypatch):
     assert (scheduled["game_id"], scheduled["status"]) == ("tomorrow", "scheduled")
 
 
+def test_model_recent_plays_include_bet_teams(tmp_path, monkeypatch):
+    db_file = tmp_path / "model.sqlite"
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    conn = db.connect(db_file)
+    db.init_db(conn)
+    conn.executemany(
+        """INSERT INTO games(game_id, season, game_date, tipoff_utc, home_team, away_team, home_score, away_score, neutral, status)
+           VALUES (?, 2027, ?, ?, ?, ?, ?, ?, 1, 'final')""",
+        [
+            (f"g{i}", f"2026-12-0{i}", f"2026-12-0{i}T20:00Z", "SA", "CLE", 120, 100)
+            for i in range(1, 6)
+        ] + [
+            ("sa-home", "2026-12-06", "2026-12-06T20:00Z", "SA", "CLE", 120, 100),
+            ("sa-away", "2026-12-06", "2026-12-06T21:00Z", "CLE", "SA", 100, 120),
+            ("spread-only", "2026-12-06", "2026-12-06T22:00Z", "SA", "CLE", 120, 100),
+            ("moneyline-only", "2026-12-06", "2026-12-06T23:00Z", "CLE", "SA", 100, 120),
+        ],
+    )
+    conn.executemany(
+        "INSERT INTO closing_odds(game_id, provider, spread_home, ml_home, ml_away) VALUES (?, 'ESPN', ?, ?, ?)",
+        [("sa-home", -15.5, -110, -110), ("sa-away", 15.5, -110, -110),
+         ("spread-only", -15.5, None, None), ("moneyline-only", None, -110, -110)],
+    )
+    conn.commit()
+    conn.close()
+
+    response = TestClient(app).get("/api/model?season=2027")
+    assert response.status_code == 200
+    plays = {p["game_id"]: p for p in response.json()["backtest"]["recent_plays"]}
+    for game_id, ats_side, ml_side in [("sa-home", "away", "home"), ("sa-away", "home", "away")]:
+        assert (plays[game_id]["ats_pick"]["side"], plays[game_id]["ats_pick"]["team"]) == (ats_side, "CLE")
+        assert (plays[game_id]["ml_pick"]["side"], plays[game_id]["ml_pick"]["team"]) == (ml_side, "SA")
+    assert plays["spread-only"]["ats_pick"]["team"] == "CLE"
+    assert plays["spread-only"]["ml_pick"] is None
+    assert plays["moneyline-only"]["ats_pick"] is None
+    assert plays["moneyline-only"]["ml_pick"]["team"] == "SA"
+
+
 def test_accented_injury_and_empty_backtest_and_smoy(tmp_path, monkeypatch):
     db_file = tmp_path / "edge.sqlite"
     monkeypatch.setattr(config, "DB_PATH", db_file)

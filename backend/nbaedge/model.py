@@ -349,7 +349,7 @@ def run_walk_forward_backtest(conn: sqlite3.Connection, season: int, min_games: 
                         side = "home" if edge > 0 else "away"
                         res = oddsmath.grade_spread(actual, cs, side)
                         ats_results.append(res)
-                        ats_pick = {"side": side, "edge": round(abs(edge), 1), "result": res}
+                        ats_pick = {"side": side, "team": ht if side == "home" else at, "edge": round(abs(edge), 1), "result": res}
 
                 # ML grading against closing moneyline (-200 to +199, >= 3% edge)
                 ml_h, ml_a = g["close_ml_home"], g["close_ml_away"]
@@ -368,7 +368,7 @@ def run_walk_forward_backtest(conn: sqlite3.Connection, season: int, min_games: 
                         res = oddsmath.grade_ml(actual, side)
                         ml_results.append(res)
                         ml_prices.append(price)
-                        ml_pick = {"side": side, "price": round(price), "edge": edge, "result": res}
+                        ml_pick = {"side": side, "team": ht if side == "home" else at, "price": round(price), "edge": edge, "result": res}
 
                 if ats_pick or ml_pick:
                     recent_rows.append({
