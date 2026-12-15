@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+import unicodedata
 from datetime import date, datetime, timezone
 import numpy as np
 
@@ -130,8 +131,13 @@ def player_out_impact(player_row: dict | None) -> float:
     return round(min(4.5, bpm_val + tier_val), 2)
 
 
+_ASCII_FOLD = str.maketrans({"đ": "d", "ł": "l", "ø": "o", "ß": "ss"})
+
+
 def _norm_name(name: str) -> str:
-    return "".join(ch for ch in name.lower() if ch.isalnum())
+    decomposed = unicodedata.normalize("NFKD", name).lower().translate(_ASCII_FOLD)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return "".join(ch for ch in stripped if ch.isalnum())
 
 
 def team_injury_impact(
