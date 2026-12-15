@@ -102,12 +102,22 @@ def compute_player_scores(conn: sqlite3.Connection, season: int, *, preserve_exi
         higher_is_better=True,
     )
     p_off_imp = _pct_ranks(
-        [(r["obpm"] if r["obpm"] is not None else -2.0) * 0.7 + (r["ows"] or 0.0) * 0.9 for r in rows],
+        [
+            ((r["obpm"] or 0.0) * 0.7 + (r["ows"] or 0.0) * 0.9)
+            if (r["obpm"] is not None or r["ows"] is not None)
+            else r["offense_score"]
+            for r in rows
+        ],
         higher_is_better=True,
     )
     p_ball_sec = _pct_ranks([r["tov_pct"] for r in rows], higher_is_better=False)
     p_def_imp = _pct_ranks(
-        [(r["dbpm"] if r["dbpm"] is not None else -1.0) * 0.65 + (r["dws"] or 0.0) * 1.4 for r in rows],
+        [
+            ((r["dbpm"] or 0.0) * 0.65 + (r["dws"] or 0.0) * 1.4)
+            if (r["dbpm"] is not None or r["dws"] is not None)
+            else r["defense_score"]
+            for r in rows
+        ],
         higher_is_better=True,
     )
     p_steals = _pct_ranks(
@@ -118,7 +128,10 @@ def compute_player_scores(conn: sqlite3.Connection, season: int, *, preserve_exi
         [(r["blk"] or 0.0) * 0.6 + (r["blk_pct"] or 0.0) * 0.4 for r in rows],
         higher_is_better=True,
     )
-    p_dreb = _pct_ranks([r["drb_pct"] for r in rows], higher_is_better=True)
+    p_dreb = _pct_ranks(
+        [r["drb_pct"] if r["drb_pct"] is not None else r["trb"] for r in rows],
+        higher_is_better=True,
+    )
     p_bpm = _pct_ranks([r["bpm"] for r in rows], higher_is_better=True)
     p_vorp = _pct_ranks([r["vorp"] for r in rows], higher_is_better=True)
     p_per = _pct_ranks([r["per"] for r in rows], higher_is_better=True)
