@@ -505,8 +505,9 @@ def get_team_outlook(conn: sqlite3.Connection, season: int | None = None) -> dic
         else:
             rem_w = total_rem * neutral_wp
 
-        proj_w_exact = round(wins + rem_w, 1)
-        proj_w = min(82, max(wins, int(round(wins + rem_w))))
+        proj_w_raw = wins + rem_w
+        proj_w_exact = round(proj_w_raw, 1)
+        proj_w = min(82, max(wins, int(round(proj_w_raw))))
         proj_l = 82 - proj_w
         rem_sos = round(rem_sos_sum[abbr] / sched_rem, 2) if sched_rem > 0 else None
 
@@ -527,6 +528,7 @@ def get_team_outlook(conn: sqlite3.Connection, season: int | None = None) -> dic
             "net_rtg": t["net_rtg"],
             "remaining_games": total_rem,
             "rem_sos": rem_sos,
+            "_proj_w_raw": proj_w_raw,
             "proj_w_exact": proj_w_exact,
             "proj_w": proj_w,
             "proj_l": proj_l,
@@ -536,13 +538,14 @@ def get_team_outlook(conn: sqlite3.Connection, season: int | None = None) -> dic
         conf_list = [e for e in entries if e["conference"] == conf_name]
         conf_list.sort(
             key=lambda e: (
-                e["proj_w_exact"],
+                e["_proj_w_raw"],
                 e["srs"] if e["srs"] is not None else -1e9,
                 e["wins"] / max(e["wins"] + e["losses"], 1),
             ),
             reverse=True,
         )
         for idx, e in enumerate(conf_list, start=1):
+            e.pop("_proj_w_raw", None)
             e["seed"] = idx
             if idx <= 6:
                 e["outlook"] = "Playoffs"
