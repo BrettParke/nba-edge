@@ -2,7 +2,7 @@ name: Refresh NBA Data
 
 on:
   schedule:
-    - cron: "0 */3 * * *"
+    - cron: "17,47 * * * *"
   workflow_dispatch:
 
 concurrency:
