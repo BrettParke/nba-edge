@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 import sqlite3
 
 from . import config, db, model, oddsmath, ratings
@@ -382,11 +384,17 @@ def log_and_grade_picks(conn: sqlite3.Connection, season: int) -> int:
     return logged
 
 
-def refresh(season: int | None = None, *, fetch_closing: bool = True) -> dict:
+def refresh(
+    season: int | None = None, *, fetch_closing: bool = True, db_path: Path | str | None = None
+) -> dict:
+    with closing(db.connect(db_path)) as conn:
+        return _refresh(conn, season, fetch_closing=fetch_closing)
+
+
+def _refresh(conn: sqlite3.Connection, season: int | None, *, fetch_closing: bool) -> dict:
     cur_season = current_nba_season()
     s = season or cur_season
     is_current = s == cur_season
-    conn = db.connect()
     db.init_db(conn)
     team_ids = sync_teams(conn)
     n_games = sync_schedule(conn, s, team_ids)
@@ -430,7 +438,6 @@ def refresh(season: int | None = None, *, fetch_closing: bool = True) -> dict:
             (str(s),),
         )
     conn.commit()
-    conn.close()
     return {
         "season": s,
         "games": n_games,
