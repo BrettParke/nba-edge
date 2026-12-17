@@ -396,8 +396,8 @@ def _refresh_snapshot() -> None:
 
 
 def maybe_refresh_in_background(max_age_seconds: int = REFRESH_MAX_AGE_SECONDS) -> bool:
-    """Start a single background refresh for a stale hosted database."""
-    if not config.DB_REPO or not _refresh_lock.acquire(blocking=False):
+    """Start a single background refresh for a stale, previously synced hosted database."""
+    if not config.DB_REPO or not _remote_synced or not _refresh_lock.acquire(blocking=False):
         return False
     started = False
     try:

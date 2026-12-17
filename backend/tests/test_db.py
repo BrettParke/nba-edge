@@ -123,6 +123,16 @@ def test_auto_refresh_skips_fresh_db(hosted_db, monkeypatch):
     threads.Thread.assert_not_called()
 
 
+def test_auto_refresh_waits_for_initial_remote_snapshot(hosted_db, monkeypatch):
+    monkeypatch.setattr(db, "_remote_synced", False)
+    threads = Mock()
+    monkeypatch.setattr(db, "threading", threads)
+
+    assert db.get_last_refresh() is None
+    assert not db.maybe_refresh_in_background()
+    threads.Thread.assert_not_called()
+
+
 @pytest.mark.parametrize("failure", ["exception", "invalid", "new_remote"])
 def test_auto_refresh_discards_failed_or_superseded_staging(hosted_db, monkeypatch, failure):
     now = datetime.now(timezone.utc)
