@@ -35,13 +35,14 @@ def health() -> dict:
     if config.DB_REPO and not db.is_remote_synced():
         raise HTTPException(
             status_code=503,
-            detail="Database has not synced from remote release yet",
+            detail="Database snapshot is not ready yet",
         )
     return {"ok": True}
 
 
 @app.get("/api/slate")
 def api_slate(date: str | None = Query(default=None), season: int | None = Query(default=None)) -> dict:
+    db.maybe_refresh_in_background()
     conn = db.connect()
     try:
         return analytics.get_slate(conn, target_date=date, season=season)
@@ -164,7 +165,7 @@ def api_refresh(x_refresh_token: str | None = Header(default=None)) -> dict:
     if config.DB_REPO:
         raise HTTPException(
             status_code=403,
-            detail="Hosted read-only mode; data refreshes automatically from the scheduled GitHub release",
+            detail="Hosted read-only mode; data refreshes automatically",
         )
     if not config.REFRESH_TOKEN:
         if not config.ALLOW_UNAUTH_REFRESH:
