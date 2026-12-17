@@ -13,7 +13,7 @@ from . import config
 
 log = logging.getLogger("nbaedge")
 RELEASE_TAG, RELEASE_ASSET = "data", "nba_edge.sqlite"
-SYNC_SECONDS = 30 * 60
+SYNC_SECONDS = 300
 _remote_synced = False
 
 
