@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from nbaedge import analytics, config, db, model, oddsmath, ratings
 from nbaedge.api import app
-from nbaedge.sources import fanduel
+from nbaedge.sources import espn, fanduel
 
 
 def test_oddsmath_roundtrip_and_edges():
@@ -384,3 +384,42 @@ def test_part2_teams_outlook_rosters_and_worst_players(tmp_path, monkeypatch):
     assert tpdata["injuries"][0]["player_id"] == "sa-role"
     assert len(tpdata["recent_games"]) == 2
     assert client.get("/api/teams/NOPE").status_code == 404
+
+
+def test_injury_impact_discounts_long_absences_and_espn_gtd(tmp_path, monkeypatch):
+    db_file = tmp_path / "avail.sqlite"
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    conn = db.connect(db_file)
+    db.init_db(conn)
+    for i in range(20):
+        conn.execute(
+            "INSERT INTO games(game_id, season, game_date, tipoff_utc, home_team, away_team, home_score, away_score, status) VALUES (?,2027,'2026-12-01','2026-12-02T01:00Z','OKC','SA',110,100,'final')",
+            (f"g{i}",),
+        )
+    for pid, name, games in (("regular", "Regular Starter", 20), ("longterm", "Long Term", 2)):
+        conn.execute(
+            """INSERT INTO player_stats(season, player_id, name, team, pos, games, mpg, bpm, best_player_score)
+               VALUES (2027, ?, ?, 'OKC', 'F', ?, 32.0, 4.0, 60.0)""",
+            (pid, name, games),
+        )
+        conn.execute(
+            "INSERT INTO injuries(team, player_name, position, status, comment, updated_at) VALUES ('OKC', ?, 'F', 'Out', '', '2026-12-15T00:00:00Z')",
+            (name,),
+        )
+    conn.commit()
+
+    pts, items = model.team_injury_impact(conn, 2027, "OKC")
+    by_name = {i["player_name"]: i for i in items}
+    full = model.player_out_impact({"mpg": 32.0, "bpm": 4.0, "best_player_score": 60.0})
+    assert by_name["Regular Starter"]["impact_pts"] == full
+    assert by_name["Long Term"]["impact_pts"] == round(full * 0.1, 2)
+    assert pts == round(full + full * 0.1, 2)
+    conn.close()
+
+    feed = {"injuries": [{"displayName": "Oklahoma City Thunder", "injuries": [
+        {"athlete": {"displayName": "Probable Guy"}, "status": "Out", "details": {"fantasyStatus": {"abbreviation": "GTD"}}},
+        {"athlete": {"displayName": "Out Guy"}, "status": "Out", "details": {"fantasyStatus": {"abbreviation": "OUT"}}},
+    ]}]}
+    monkeypatch.setattr(espn, "_get", lambda *a, **k: feed)
+    statuses = {i["player_name"]: i["status"] for i in espn.fetch_injuries()}
+    assert statuses == {"Probable Guy": "Day-To-Day", "Out Guy": "Out"}

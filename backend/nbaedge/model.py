@@ -140,6 +140,14 @@ def _norm_name(name: str) -> str:
     return "".join(ch for ch in stripped if ch.isalnum())
 
 
+def _availability_share(player_row: dict | None, team_games: int) -> float:
+    """Share of the team's games the player has played; the team's ratings already reflect his absences."""
+    games = (player_row or {}).get("games")
+    if not team_games or games is None:
+        return 1.0
+    return max(0.0, min(1.0, float(games) / float(team_games)))
+
+
 def team_injury_impact(
     conn: sqlite3.Connection,
     season: int,
@@ -158,13 +166,16 @@ def team_injury_impact(
         (season, team),
     ).fetchall()
     by_name = {_norm_name(p["name"]): dict(p) for p in players}
+    # Same source as each player's `games` (regular season only), so preseason finals don't count
+    team_games = max((p["games"] or 0 for p in players), default=0)
 
     items: list[dict] = []
     total = 0.0
     for inj in injs:
         p = by_name.get(_norm_name(inj["player_name"]))
         is_out = (inj["status"] or "").strip().lower() == "out"
-        pts = player_out_impact(p) if is_out else 0.0
+        availability = _availability_share(p, team_games)
+        pts = round(player_out_impact(p) * availability, 2) if is_out else 0.0
         if is_out:
             total += pts
         items.append({
@@ -179,6 +190,7 @@ def team_injury_impact(
             "defense_score": p["defense_score"] if p else None,
             "bpm": p["bpm"] if p else None,
             "mpg": p["mpg"] if p else None,
+            "availability": round(availability, 3),
             "impact_pts": pts,
             "moves_line": is_out and pts > 0,
         })
