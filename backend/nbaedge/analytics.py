@@ -925,12 +925,28 @@ def get_worst_players(
 def get_model_summary(conn: sqlite3.Connection, season: int | None = None) -> dict:
     s = _active_season(conn, season)
     bt = model.run_walk_forward_backtest(conn, s)
+    logged_record = {
+        market: dict(wins=0, losses=0, pushes=0, pending=0)
+        for market in ("spread", "ml")
+    }
+    for row in conn.execute(
+        """SELECT pk.market, pk.result, COUNT(*) AS total
+           FROM picks pk JOIN games g ON g.game_id = pk.game_id
+           WHERE g.season = ?
+           GROUP BY pk.market, pk.result""",
+        (s,),
+    ):
+        field = {"win": "wins", "loss": "losses", "push": "pushes", None: "pending"}.get(row["result"])
+        if row["market"] in logged_record and field is not None:
+            logged_record[row["market"]][field] = row["total"]
+
     picks = [
         dict(r) for r in conn.execute(
-            """SELECT pk.*, g.game_date, g.home_team, g.away_team, g.home_score, g.away_score, g.status
+            """SELECT pk.*, g.game_date, g.home_team, g.away_team, g.home_score, g.away_score, g.status,
+                      CASE pk.side WHEN 'home' THEN g.home_team WHEN 'away' THEN g.away_team END AS team
                FROM picks pk JOIN games g ON g.game_id = pk.game_id
                WHERE g.season = ?
-               ORDER BY pk.logged_at DESC LIMIT 50""",
+               ORDER BY pk.logged_at DESC, pk.id DESC LIMIT 50""",
             (s,),
         ).fetchall()
     ]
@@ -938,6 +954,7 @@ def get_model_summary(conn: sqlite3.Connection, season: int | None = None) -> di
     return {
         "season": s,
         "backtest": bt,
+        "logged_record": logged_record,
         "logged_picks": picks,
         "avg_clv": round(sum(clv_vals) / len(clv_vals), 2) if clv_vals else None,
         "thresholds": {

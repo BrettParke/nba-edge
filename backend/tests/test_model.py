@@ -196,6 +196,11 @@ def test_model_recent_plays_include_bet_teams(tmp_path, monkeypatch):
         [("sa-home", -15.5, -110, -110), ("sa-away", 15.5, -110, -110),
          ("spread-only", -15.5, None, None), ("moneyline-only", None, -110, -110)],
     )
+    conn.executemany(
+        """INSERT INTO picks(game_id, market, side, logged_at, book, line, price, edge, result)
+           VALUES ('sa-home', ?, 'away', '2026-12-06T19:00Z', 'fanduel', ?, ?, ?, ?)""",
+        [("spread", 20.5, -118, 4.2, "win"), ("ml", None, -174, 3.9, "loss")],
+    )
     conn.commit()
     conn.close()
 
@@ -209,6 +214,49 @@ def test_model_recent_plays_include_bet_teams(tmp_path, monkeypatch):
     assert plays["spread-only"]["ml_pick"] is None
     assert plays["moneyline-only"]["ats_pick"] is None
     assert plays["moneyline-only"]["ml_pick"]["team"] == "SA"
+
+    data = response.json()
+    assert {
+        p["market"]: (p["team"], p["line"], p["price"], p["result"]) for p in data["logged_picks"]
+    } == {
+        "spread": ("CLE", 20.5, -118, "win"),
+        "ml": ("CLE", None, -174, "loss"),
+    }
+    assert data["logged_record"] == {
+        "spread": {"wins": 1, "losses": 0, "pushes": 0, "pending": 0},
+        "ml": {"wins": 0, "losses": 1, "pushes": 0, "pending": 0},
+    }
+
+
+def test_model_logged_record_includes_picks_outside_recent_list(tmp_path, monkeypatch):
+    db_file = tmp_path / "model.sqlite"
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    conn = db.connect(db_file)
+    db.init_db(conn)
+    conn.executemany(
+        """INSERT INTO games(game_id, season, game_date, tipoff_utc, home_team, away_team, status)
+           VALUES (?, ?, ?, '2026-12-18T02:00Z', 'DEN', 'ATL', 'scheduled')""",
+        [(f"g{i}", 2027, "2026-12-17") for i in range(51)] + [("previous", 2026, "2025-12-17")],
+    )
+    conn.executemany(
+        """INSERT INTO picks(game_id, market, side, logged_at, book, line, price, edge, result)
+           VALUES (?, 'spread', 'away', ?, 'fanduel', 7.5, -110, 3, ?)""",
+        [("g0", "2026-12-16T18:00Z", "win"), ("g1", "2026-12-17T18:00Z", "push"),
+         ("previous", "2025-12-17T18:00Z", "loss")]
+        + [(f"g{i}", "2026-12-17T18:00Z", None) for i in range(2, 51)],
+    )
+    conn.commit()
+    conn.close()
+
+    response = TestClient(app).get("/api/model?season=2027")
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["logged_picks"]) == 50
+    assert {p["game_id"] for p in data["logged_picks"]} == {f"g{i}" for i in range(1, 51)}
+    assert data["logged_record"] == {
+        "spread": {"wins": 1, "losses": 0, "pushes": 1, "pending": 49},
+        "ml": {"wins": 0, "losses": 0, "pushes": 0, "pending": 0},
+    }
 
 
 def test_accented_injury_and_empty_backtest_and_smoy(tmp_path, monkeypatch):
