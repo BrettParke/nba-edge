@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { fetchJson, postRefresh } from "../api";
 import { fmtMl, fmtPct, fmtSpread, fmtTime } from "../fmt";
+import { LoggedPickBadges, type LoggedPick } from "../LoggedPickBadges";
 import { Badge, Card } from "../ui";
 
 interface TeamSide {
@@ -22,6 +23,7 @@ interface SlateGame {
   status: string;
   home_score: number | null;
   away_score: number | null;
+  logged_picks: LoggedPick[] | null;
   home: TeamSide;
   away: TeamSide;
   projection: {
@@ -139,6 +141,7 @@ export default function Slate() {
         {data?.games.map((g) => {
           const sp = g.edges.spread_play;
           const ml = g.edges.ml_play;
+          const loggedPicks = g.logged_picks;
           return (
             <div
               key={g.game_id}
@@ -163,13 +166,14 @@ export default function Slate() {
                       ? "Live"
                       : fmtTime(g.tipoff_utc)}
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    {sp && (
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    {loggedPicks !== null && <LoggedPickBadges picks={loggedPicks} />}
+                    {loggedPicks === null && sp && (
                       <Badge tone="emerald">
                         Spread: {sp.team} {fmtSpread(sp.line)} ({sp.edge.toFixed(1)} pts)
                       </Badge>
                     )}
-                    {ml && (
+                    {loggedPicks === null && ml && (
                       <Badge tone="blue">
                         ML: {ml.team} {fmtMl(ml.price)} ({fmtPct(ml.edge_pct)})
                       </Badge>
@@ -229,7 +233,9 @@ export default function Slate() {
                         </div>
 
                         <div className="col-span-3 text-right">
-                          <div className="text-[11px] text-slate-500">Spread (Mod / FD)</div>
+                          <div className="text-[11px] text-slate-500">
+                            Spread (Mod / {loggedPicks === null ? "FD" : "Latest"})
+                          </div>
                           <div className="font-mono text-xs text-slate-200">
                             {fmtSpread(modelSp)} / {fmtSpread(fdSp)}
                           </div>
@@ -240,7 +246,9 @@ export default function Slate() {
                             <div className="text-lg font-bold text-white">{score}</div>
                           ) : (
                             <>
-                              <div className="text-[11px] text-slate-500">ML (Mod / FD)</div>
+                              <div className="text-[11px] text-slate-500">
+                                ML (Mod / {loggedPicks === null ? "FD" : "Latest"})
+                              </div>
                               <div className="font-mono text-xs text-slate-200">
                                 {fmtMl(modelMl)} / {fmtMl(fdMl)}
                                 {mlEdge !== null && mlEdge >= 3 && (

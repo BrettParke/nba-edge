@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { fetchJson } from "../api";
 import { fmtMl, fmtNum, fmtPct, fmtSpread, scoreColor } from "../fmt";
+import { LoggedPickBadges, type LoggedPick } from "../LoggedPickBadges";
 import { Badge, Card, StatTile } from "../ui";
 
 interface InjuryItem {
@@ -21,6 +22,7 @@ interface GameDetail {
   game_id: string;
   game_date: string;
   status: string;
+  logged_picks: LoggedPick[] | null;
   home: { abbr: string; name: string; logo?: string; record: string; b2b: boolean; rest_days?: number };
   away: { abbr: string; name: string; logo?: string; record: string; b2b: boolean; rest_days?: number };
   projection: {
@@ -74,8 +76,9 @@ export default function Game() {
 
   const p = data.projection;
   const o = data.odds;
+  const loggedPicks = data.logged_picks;
   const mlSummary = (() => {
-    if (!p || !o || o.ml_home == null || o.ml_away == null) return null;
+    if (loggedPicks !== null || !p || !o || o.ml_home == null || o.ml_away == null) return null;
     const hEdge = data.edges.home_ml_edge_pct ?? 0;
     const aEdge = data.edges.away_ml_edge_pct ?? 0;
     const isHome = hEdge >= aEdge;
@@ -124,13 +127,14 @@ export default function Game() {
             <span className="text-xl font-bold text-white hover:text-emerald-300">{data.home.name}</span>
           </Link>
         </div>
-        <div className="flex gap-2">
-          {data.edges.spread_play && (
+        <div className="flex flex-wrap items-center gap-2">
+          {loggedPicks !== null && <LoggedPickBadges picks={loggedPicks} />}
+          {loggedPicks === null && data.edges.spread_play && (
             <Badge tone="emerald">
               Spread Play: {data.edges.spread_play.team} {fmtSpread(data.edges.spread_play.line)} ({data.edges.spread_play.edge.toFixed(1)} pts)
             </Badge>
           )}
-          {data.edges.ml_play && (
+          {loggedPicks === null && data.edges.ml_play && (
             <Badge tone="blue">
               ML Play: {data.edges.ml_play.team} {fmtMl(data.edges.ml_play.price)} ({fmtPct(data.edges.ml_play.edge_pct)})
             </Badge>
@@ -146,7 +150,7 @@ export default function Game() {
 
       {p && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <StatTile label={`Model Spread (${data.home.abbr})`} value={fmtSpread(p.proj_spread_home)} sub={`FD: ${fmtSpread(o?.spread_home)}`} />
+          <StatTile label={`Model Spread (${data.home.abbr})`} value={fmtSpread(p.proj_spread_home)} sub={`${loggedPicks === null ? "FD" : "Latest market"}: ${fmtSpread(o?.spread_home)}`} />
           <StatTile label="Team Rating Diff" value={fmtSpread(p.home_rating - p.away_rating)} sub={`${data.home.abbr} vs ${data.away.abbr}`} />
           <StatTile label="Home Court" value={fmtSpread(p.hca_pts)} />
           <StatTile label="Rest / B2B Adj" value={fmtSpread(p.rest_adj_pts)} sub={`${data.away.abbr} ${data.away.rest_days ?? "-"}d · ${data.home.abbr} ${data.home.rest_days ?? "-"}d`} />

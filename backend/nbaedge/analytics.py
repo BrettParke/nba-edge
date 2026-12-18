@@ -47,7 +47,23 @@ def _latest_odds(conn: sqlite3.Connection, game_id: str) -> dict | None:
     return None
 
 
-def _evaluate_game(g: dict, proj: dict | None, odds: dict | None, teams: dict[str, dict], tstats: dict[str, dict]) -> dict:
+def _game_logged_picks(conn: sqlite3.Connection, game: dict, today_et: str) -> list[dict] | None:
+    if game["game_date"] >= today_et and game["status"] not in ("live", "final"):
+        return None
+    return [
+        {**dict(row), "team": game["home_team"] if row["side"] == "home" else game["away_team"]}
+        for row in conn.execute(
+            """SELECT id, market, side, line, price, result FROM picks
+               WHERE game_id = ? ORDER BY market DESC, id""",
+            (game["game_id"],),
+        )
+    ]
+
+
+def _evaluate_game(
+    g: dict, proj: dict | None, odds: dict | None, teams: dict[str, dict], tstats: dict[str, dict],
+    logged_picks: list[dict] | None,
+) -> dict:
     ht, at = g["home_team"], g["away_team"]
     h_info = teams.get(ht, {"abbr": ht, "name": ht})
     a_info = teams.get(at, {"abbr": at, "name": at})
@@ -62,7 +78,7 @@ def _evaluate_game(g: dict, proj: dict | None, odds: dict | None, teams: dict[st
     target_ml_home = None
     target_ml_away = None
 
-    if proj and odds:
+    if proj and odds and logged_picks is None:
         if odds.get("spread_home") is not None:
             raw_edge = round(proj["proj_margin"] + odds["spread_home"], 1)
             spread_edge = raw_edge
@@ -94,6 +110,7 @@ def _evaluate_game(g: dict, proj: dict | None, odds: dict | None, teams: dict[st
         "neutral": bool(g["neutral"]),
         "home_score": g["home_score"],
         "away_score": g["away_score"],
+        "logged_picks": logged_picks,
         "home": {
             "abbr": ht,
             "name": h_info.get("name", ht),
@@ -168,11 +185,15 @@ def get_slate(conn: sqlite3.Connection, target_date: str | None = None, season: 
     for gr in games_rows:
         g = dict(gr)
         odds = _latest_odds(conn, g["game_id"])
-        games.append(_evaluate_game(g, projs.get(g["game_id"]), odds, teams, tstats))
+        logged_picks = _game_logged_picks(conn, g, today_et.isoformat())
+        games.append(_evaluate_game(g, projs.get(g["game_id"]), odds, teams, tstats, logged_picks))
 
     # Sort games with plays first, then by tipoff
+    def has_picks(game: dict) -> bool:
+        return bool(game["logged_picks"] or game["edges"]["spread_play"] or game["edges"]["ml_play"])
+
     games.sort(key=lambda x: (
-        not (x["edges"]["spread_play"] or x["edges"]["ml_play"]),
+        not has_picks(x),
         x["tipoff_utc"],
     ))
 
@@ -185,7 +206,7 @@ def get_slate(conn: sqlite3.Connection, target_date: str | None = None, season: 
         "last_refresh": last_ref["value"] if last_ref else None,
         "refresh_enabled": bool(config.ALLOW_UNAUTH_REFRESH),
         "games": games,
-        "plays_count": sum(1 for g in games if g["edges"]["spread_play"] or g["edges"]["ml_play"]),
+        "plays_count": sum(1 for g in games if has_picks(g)),
     }
 
 
@@ -200,7 +221,8 @@ def get_game_detail(conn: sqlite3.Connection, game_id: str) -> dict | None:
     pr = conn.execute("SELECT * FROM projections WHERE game_id = ?", (game_id,)).fetchone()
     proj = dict(pr) if pr else None
     odds = _latest_odds(conn, game_id)
-    base = _evaluate_game(g, proj, odds, teams, tstats)
+    logged_picks = _game_logged_picks(conn, g, datetime.now(ET).date().isoformat())
+    base = _evaluate_game(g, proj, odds, teams, tstats, logged_picks)
 
     details = json.loads(proj["details_json"]) if (proj and proj.get("details_json")) else {}
     if not details:
