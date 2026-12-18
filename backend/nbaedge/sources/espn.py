@@ -197,6 +197,10 @@ def fetch_injuries() -> list[dict]:
             headshot = (ath.get("headshot") or {}).get("href")
             pos = (ath.get("position") or {}).get("abbreviation") or ""
             status = (inj.get("status") or "").strip()
+            fantasy = ((inj.get("details") or {}).get("fantasyStatus") or {}).get("abbreviation")
+            if status.lower() == "out" and fantasy == "GTD":
+                # ESPN lists some questionable/probable players as "Out" with a GTD fantasy status
+                status = "Day-To-Day"
             comment = (inj.get("shortComment") or inj.get("longComment") or "").strip()
             out.append({
                 "team": team,
