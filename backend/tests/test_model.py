@@ -173,6 +173,81 @@ def test_slate_relative_dates_in_eastern_time(tmp_path, monkeypatch):
     assert (scheduled["game_id"], scheduled["status"]) == ("tomorrow", "scheduled")
 
 
+def test_slate_and_matchup_use_logged_picks_after_start(tmp_path, monkeypatch):
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz):
+            return cls(2026, 12, 19, 2, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(analytics, "datetime", FixedDateTime)
+    db_file = tmp_path / "slate.sqlite"
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    monkeypatch.setattr(db, "maybe_refresh_in_background", lambda: None)
+    conn = db.connect(db_file)
+    db.init_db(conn)
+    conn.executemany(
+        """INSERT INTO games(game_id, season, game_date, tipoff_utc, home_team, away_team, status)
+           VALUES (?, 2027, ?, ?, 'DEN', 'ATL', ?)""",
+        [
+            ("final", "2026-12-17", "2026-12-18T02:00Z", "final"),
+            ("past-unlogged", "2026-12-17", "2026-12-18T01:00Z", "scheduled"),
+            ("live", "2026-12-18", "2026-12-19T01:00Z", "live"),
+            ("pregame", "2026-12-18", "2026-12-19T03:00Z", "scheduled"),
+        ],
+    )
+    conn.execute(
+        """INSERT INTO projections(game_id, season, computed_at, home_rating, away_rating, hca_pts,
+               rest_adj_pts, injury_adj_pts, home_injury_pts, away_injury_pts, proj_margin,
+               proj_spread_home, home_win_prob, away_win_prob, model_ml_home, model_ml_away)
+           SELECT game_id, season, '2026-12-17T18:00Z', 4, 0, 2, 0, 0, 0, 0, 6, -6, 0.7, 0.3, -233, 233
+           FROM games"""
+    )
+    conn.execute(
+        """INSERT INTO odds_snapshots(game_id, captured_at, book, spread_home, ml_home, ml_away)
+           SELECT game_id, '2026-12-18T02:00Z', 'fanduel', -3.5, -172, 145 FROM games"""
+    )
+    conn.executemany(
+        """INSERT INTO picks(game_id, market, side, logged_at, book, line, price, edge, result)
+           VALUES (?, ?, ?, '2026-12-17T18:00Z', 'fanduel', ?, ?, 4, ?)""",
+        [
+            ("final", "spread", "away", 7.5, -118, "win"),
+            ("final", "ml", "home", None, -174, "loss"),
+            ("live", "spread", "away", 7.5, -118, None),
+            ("pregame", "ml", "away", None, 160, None),
+        ],
+    )
+    conn.commit()
+    conn.close()
+
+    client = TestClient(app)
+    past = client.get("/api/slate?season=2027&date=2026-12-17").json()
+    assert past["plays_count"] == 1
+    assert [g["game_id"] for g in past["games"]] == ["final", "past-unlogged"]
+    today = client.get("/api/slate?season=2027").json()
+    assert today["plays_count"] == 2
+
+    for game in past["games"] + today["games"]:
+        game_id = game["game_id"]
+        detail = client.get(f"/api/games/{game_id}").json()
+        assert detail["logged_picks"] == game["logged_picks"]
+        assert detail["edges"] == game["edges"]
+        assert game["odds"]["ml_home"] == -172
+        if game_id == "pregame":
+            assert game["logged_picks"] is None
+            assert game["edges"]["spread_play"]["team"] == "DEN"
+            assert game["edges"]["ml_play"]["price"] == -172
+            continue
+        assert all(edge is None for edge in game["edges"].values())
+        assert [
+            (pick["market"], pick["team"], pick["line"], pick["price"], pick["result"])
+            for pick in game["logged_picks"]
+        ] == {
+            "final": [("spread", "ATL", 7.5, -118, "win"), ("ml", "DEN", None, -174, "loss")],
+            "live": [("spread", "ATL", 7.5, -118, None)],
+            "past-unlogged": [],
+        }[game_id]
+
+
 def test_model_recent_plays_include_bet_teams(tmp_path, monkeypatch):
     db_file = tmp_path / "model.sqlite"
     monkeypatch.setattr(config, "DB_PATH", db_file)
