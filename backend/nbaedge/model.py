@@ -166,11 +166,8 @@ def team_injury_impact(
         (season, team),
     ).fetchall()
     by_name = {_norm_name(p["name"]): dict(p) for p in players}
-    team_games = conn.execute(
-        """SELECT COUNT(*) FROM games WHERE season = ? AND status = 'final'
-               AND (home_team = ? OR away_team = ?)""",
-        (season, team, team),
-    ).fetchone()[0]
+    # Same source as each player's `games` (regular season only), so preseason finals don't count
+    team_games = max((p["games"] or 0 for p in players), default=0)
 
     items: list[dict] = []
     total = 0.0
