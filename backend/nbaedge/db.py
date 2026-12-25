@@ -17,6 +17,7 @@ log = logging.getLogger("nbaedge")
 RELEASE_TAG, RELEASE_ASSET = "data", "nba_edge.sqlite"
 SYNC_SECONDS = 300
 REFRESH_MAX_AGE_SECONDS = 30 * 60
+REFRESH_WAIT_SECONDS = 45
 _remote_synced = False
 _snapshot_lock = threading.Lock()
 _refresh_lock = threading.Lock()
@@ -404,6 +405,7 @@ def maybe_refresh_in_background(max_age_seconds: int = REFRESH_MAX_AGE_SECONDS) 
         stamp = get_last_refresh()
         if stamp is not None and (datetime.now(timezone.utc) - stamp).total_seconds() <= max_age_seconds:
             return False
+        log.info("Database snapshot from %s is stale; refreshing in background", stamp)
         threading.Thread(target=_refresh_snapshot, daemon=True).start()
         started = True
         return True
@@ -413,6 +415,18 @@ def maybe_refresh_in_background(max_age_seconds: int = REFRESH_MAX_AGE_SECONDS) 
     finally:
         if not started:
             _refresh_lock.release()
+
+
+def refresh_in_progress() -> bool:
+    return _refresh_lock.locked()
+
+
+def wait_for_refresh(timeout: float | None = None) -> bool:
+    """Block until an in-flight background refresh finishes; False if it is still running after the timeout."""
+    if not _refresh_lock.acquire(timeout=REFRESH_WAIT_SECONDS if timeout is None else timeout):
+        return False
+    _refresh_lock.release()
+    return True
 
 
 def start_remote_sync() -> None:

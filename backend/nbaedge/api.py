@@ -42,12 +42,16 @@ def health() -> dict:
 
 @app.get("/api/slate")
 def api_slate(date: str | None = Query(default=None), season: int | None = Query(default=None)) -> dict:
+    # Render's free plan sleeps when idle, so a wake-up often finds a stale snapshot: wait for the refresh
     db.maybe_refresh_in_background()
+    db.wait_for_refresh()
     conn = db.connect()
     try:
-        return analytics.get_slate(conn, target_date=date, season=season)
+        res = analytics.get_slate(conn, target_date=date, season=season)
     finally:
         conn.close()
+    res["refreshing"] = db.refresh_in_progress()
+    return res
 
 
 @app.get("/api/games/{game_id}")

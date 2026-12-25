@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { fetchJson, postRefresh } from "../api";
 import { fmtMl, fmtPct, fmtSpread, fmtTime } from "../fmt";
@@ -55,6 +55,7 @@ interface SlateResponse {
   available_dates: string[];
   last_refresh: string | null;
   refresh_enabled?: boolean;
+  refreshing?: boolean;
   plays_count: number;
   games: SlateGame[];
 }
@@ -67,16 +68,24 @@ export default function Slate() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = (d?: string) => {
-    setLoading(true);
+  const retry = useRef<number | undefined>(undefined);
+
+  const load = (d?: string, quiet = false) => {
+    window.clearTimeout(retry.current);
+    if (!quiet) setLoading(true);
     const qs = d ? `?date=${encodeURIComponent(d)}` : "";
     fetchJson<SlateResponse>(`/api/slate${qs}`)
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        // The server is still pulling fresh data; reload once it lands
+        if (res.refreshing) retry.current = window.setTimeout(() => load(res.date, true), 10000);
+      })
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
     load();
+    return () => window.clearTimeout(retry.current);
   }, []);
 
   const onRefresh = async () => {
@@ -96,6 +105,7 @@ export default function Slate() {
           <h1 className="text-2xl font-bold text-white">NBA Daily Slate</h1>
           <p className="text-sm text-slate-400">
             Model vs FanDuel spreads and moneylines · {data ? `${data.plays_count} flagged plays` : "Loading..."}
+            {data?.refreshing && " · Updating with the latest lines..."}
           </p>
         </div>
         {data?.refresh_enabled && (

@@ -1,4 +1,5 @@
 import sqlite3
+import threading
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, call
@@ -190,3 +191,29 @@ def test_slate_checks_freshness_and_serves_current_snapshot(tmp_path, monkeypatc
 
     assert api_slate(date="2026-12-17", season=2027)["last_refresh"] == now
     refresh.assert_called_once_with()
+
+
+@pytest.mark.parametrize("finishes", [True, False])
+def test_slate_waits_for_stale_snapshot_refresh(hosted_db, monkeypatch, finishes):
+    stale = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat()
+    fresh = datetime.now(timezone.utc).isoformat()
+    with closing(db.connect()) as conn:
+        db.init_db(conn)
+    _write_stamp(hosted_db, stale)
+    release = threading.Event()
+
+    def refresh(*, db_path):
+        release.wait(5)
+        _write_stamp(db_path, fresh)
+
+    monkeypatch.setattr(ingest, "refresh", refresh)
+    monkeypatch.setattr(db, "REFRESH_WAIT_SECONDS", 5 if finishes else 0.1)
+    if finishes:
+        threading.Timer(0.2, release.set).start()
+
+    res = api_slate(date="2026-12-25", season=2027)
+
+    assert res["last_refresh"] == (fresh if finishes else stale)
+    assert res["refreshing"] is not finishes
+    release.set()
+    assert db.wait_for_refresh(5)
