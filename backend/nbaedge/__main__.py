@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import uvicorn
 
 from . import db, ingest, model
@@ -35,6 +36,7 @@ def main() -> None:
         conn.close()
         print(json.dumps(res, indent=2))
     elif args.cmd == "serve":
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s: %(message)s")
         uvicorn.run("nbaedge.api:app", host=args.host, port=args.port)
 
 
