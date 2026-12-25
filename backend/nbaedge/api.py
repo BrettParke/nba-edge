@@ -1,12 +1,15 @@
 """FastAPI application for NBA Edge."""
 from __future__ import annotations
 
+import asyncio
 import hmac
+import time
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from . import analytics, config, db, ingest
 
@@ -41,17 +44,26 @@ def health() -> dict:
 
 
 @app.get("/api/slate")
-def api_slate(date: str | None = Query(default=None), season: int | None = Query(default=None)) -> dict:
+async def api_slate(date: str | None = Query(default=None), season: int | None = Query(default=None)) -> dict:
     # Render's free plan sleeps when idle, so a wake-up often finds a stale snapshot: wait for the refresh
+    # on the event loop, without holding a worker thread
     db.maybe_refresh_in_background()
-    db.wait_for_refresh()
+    deadline = time.monotonic() + db.REFRESH_WAIT_SECONDS
+    while db.refresh_in_progress() and time.monotonic() < deadline:
+        await asyncio.sleep(0.5)
+    # Read the flag before opening the snapshot so a refresh publishing mid-read still triggers a reload
+    refreshing = db.refresh_in_progress()
+    res = await run_in_threadpool(_read_slate, date, season)
+    res["refreshing"] = refreshing
+    return res
+
+
+def _read_slate(date: str | None, season: int | None) -> dict:
     conn = db.connect()
     try:
-        res = analytics.get_slate(conn, target_date=date, season=season)
+        return analytics.get_slate(conn, target_date=date, season=season)
     finally:
         conn.close()
-    res["refreshing"] = db.refresh_in_progress()
-    return res
 
 
 @app.get("/api/games/{game_id}")

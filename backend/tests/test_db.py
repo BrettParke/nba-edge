@@ -1,5 +1,7 @@
+import asyncio
 import sqlite3
 import threading
+import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, call
@@ -189,7 +191,7 @@ def test_slate_checks_freshness_and_serves_current_snapshot(tmp_path, monkeypatc
     refresh = Mock(return_value=True)
     monkeypatch.setattr(db, "maybe_refresh_in_background", refresh)
 
-    assert api_slate(date="2026-12-17", season=2027)["last_refresh"] == now
+    assert asyncio.run(api_slate(date="2026-12-17", season=2027))["last_refresh"] == now
     refresh.assert_called_once_with()
 
 
@@ -211,9 +213,13 @@ def test_slate_waits_for_stale_snapshot_refresh(hosted_db, monkeypatch, finishes
     if finishes:
         threading.Timer(0.2, release.set).start()
 
-    res = api_slate(date="2026-12-25", season=2027)
+    res = asyncio.run(api_slate(date="2026-12-25", season=2027))
 
     assert res["last_refresh"] == (fresh if finishes else stale)
     assert res["refreshing"] is not finishes
     release.set()
-    assert db.wait_for_refresh(5)
+    for _ in range(50):
+        if not db.refresh_in_progress():
+            break
+        time.sleep(0.1)
+    assert not db.refresh_in_progress()

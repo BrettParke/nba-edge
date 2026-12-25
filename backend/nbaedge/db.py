@@ -421,14 +421,6 @@ def refresh_in_progress() -> bool:
     return _refresh_lock.locked()
 
 
-def wait_for_refresh(timeout: float | None = None) -> bool:
-    """Block until an in-flight background refresh finishes; False if it is still running after the timeout."""
-    if not _refresh_lock.acquire(timeout=REFRESH_WAIT_SECONDS if timeout is None else timeout):
-        return False
-    _refresh_lock.release()
-    return True
-
-
 def start_remote_sync() -> None:
     """Sync immediately on startup and refresh periodically in a daemon thread."""
     ok = sync_remote_db()
